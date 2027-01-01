@@ -75,6 +75,44 @@ _MAP = str.maketrans("聯絡繫發簡訊話電別請騷擾給這後預約約單�
 def normalize(t):
     return ' '.join(unicodedata.normalize('NFKC',t).translate(_MAP).casefold().replace('’',"'").split())
 
+# Withdrawing permission to store speech is different from opting out of calls.
+_WITHDRAW = re.compile(
+    r"(?:撤回|撤销|撤銷|收返)[^,，]{0,12}(?:同意|授权|授權|许可|許可)|"
+    r"\b(?:withdraw|revoke) (?:my )?(?:consent|permission)\b|"
+    r"\b(?:retiro|revoco) (?:(?:mi|el) )?(?:consentimiento|permiso)\b")
+_PRIVATE_WITHDRAWAL = re.compile(
+    r"(?:撤回|撤销|撤銷|收返)[^,，。]{0,8}(?:保存|[记記][录錄]|[录錄][音低制製]|[转轉]发)[^,，。]{0,10}(?:同意|授权|授權|许可|許可)|"
+    r"(?:不|唔)同意(?:通话|电话)?[录錄]音|"
+    r"\b(?:(?:withdraw|revoke) (?:my )?(?:consent|permission)|(?:do not|don'?t) consent) (?:to|for) "
+    r"(?:being |call )?(?:record(?:ing|ed)?|sav(?:e|ing)|stor(?:e|ing)|shar(?:e|ing))\b|"
+    r"\b(?:(?:retiro|revoco) (?:(?:mi|el) )?(?:consentimiento|permiso) (?:para|de)|no autorizo) "
+    r"(?:la )?(?:grabaci[oó]n|grabar|guardar|compartir)\b")
+_NO_FORWARD = re.compile(
+    r"(?:别|不要|唔好|请勿)(?:再)?(?:把|将|將)[^,，。]{0,16}(?:[转轉](?:发|给|俾|达|達)|(?:发|传)(?:给|俾))|"
+    r"\b(?:do not|don'?t|never) send (?:my|this|these) (?:messages?|texts?|sms|notes?) to (?!me\b)|"
+    r"\bno (?:me )?reenv[ií](?:es?|en) (?:mis?|el|este|los) (?:mensajes?|textos?)\b")
+# A request about a third party must not be applied to this number or sent to a model.
+_OTHER_PERSON = re.compile(
+    r"\b(?:do not|don'?t|never) (?:call|contact|text|ring) my (?:sister|brother|mother|father|mum|mom|dad|"
+    r"partner|colleague|coworker|friend|wife|husband|child|manager|boss)\b|"
+    r"(?:别|不要|请勿)(?:再)?(?:打电话给|联系|联络|给)我(?:的)?"
+    r"(?:妈妈|爸爸|同事|家人|朋友|老板|家长|姐姐|妹妹|哥哥|弟弟|孩子|丈夫|妻子)(?:打电话|发短信)?")
+_BY_CHANNEL = re.compile(
+    r"\b(?:(?:do not|don'?t|never) contact me (?:by|via)|no me contacte[ns]? por) "
+    r"(?=phone\b|text\b|sms\b|e-?mail\b|tel[eé]fono\b|mensaje|correo\b)")
+# A time restriction stays in the owner's note. It grants no future permission.
+_LIMITED_CALL = re.compile(
+    r"(?:今天|今日|明天|明日|聽日|现在|而家)(?:先|暂时|暫時)?(?:不要|别|唔好|唔使)(?:再)?(?:给我|俾我)?打电话|"
+    r"\b(?:don'?t|do not) (?:call|ring)(?: me)? (?:today|tomorrow|right now|before|until|after)\b|"
+    r"\bno me (?:marque[ns]?|llame[ns]?) (?:hoy|mañana|ahora|antes de|después de|hasta)\b")
+
+
+def _channels(s):
+    calls=bool(re.search(r"电话|来电|\b(?:calls?|phone)\b|llamad|llamar|tel[eé]fono",s))
+    texts=bool(re.search(r"短信|短讯|简讯|\b(?:sms|texts?|messages?)\b|mensaje",s))
+    return 'all' if calls and texts else 'voice' if calls else 'sms' if texts else ''
+
+
 def preference(t, carrier='', channel='sms'):
     s=normalize(t).replace('訂','订').replace('絕','绝').strip("。.!！,， ")
     if carrier=='STOP':
@@ -87,7 +125,12 @@ def preference(t, carrier='', channel='sms'):
         return 'resume_sms'
     # A negated opt-out in one sentence must not cancel a refusal in the next.
     parts=re.split(r"[。.!！?？;；]+|\b(?:but|pero)\b|但是|但係|不过|不過",s)
-    changes={_refusal(part.strip(' ,，'),channel) for part in parts if part.strip()}
+    # Scope withdrawal to its own clause. Keep other commas for "too many texts, stop sending".
+    # A comma in a channel list ("teléfono, mensaje ni correo") is not a change of scope.
+    cut=r",(?!\s*(?:phone|calls?|texts?|messages?|sms|tel[eé]fono|llamadas?|mensajes?)(?:,|$| (?:ni|o|y|or|and)\b))"
+    clauses=(clause for part in parts for clause in
+             (re.split(cut,part) if _WITHDRAW.search(part) or _BY_CHANNEL.search(part) else [part]))
+    changes={_refusal(part.strip(' ,，'),channel) for part in clauses if part.strip()}
     changes.discard('')
     return 'all' if len(changes)>1 else next(iter(changes),'')
 
@@ -96,12 +139,14 @@ def _refusal(s,channel):
     conditional = re.compile(
         r"^(?:(?:我想[问問]|请[问問]|想[问問])?[，, ]?(?:如果|假如|要是|点样|如何|怎么|假设)"
         r"|(?:what happens|what if|if i |how (?:would|do) i |what does )"
-        r"|¿?(?:qué (?:pasa|significa)|si (?:yo |dejo)|cómo (?:puedo|se))"
+        r"|¿?(?:qué (?:pasa|significa)|si (?:yo |dejo|digo )|cómo (?:puedo|se))"
         r"|(?:他|她|朋友|客户|顾客|他們|同事)(?:说|話|說)|(?:she|he|they) said |(?:mi amiga|ella|él) (?:dice|dijo) )")
     if conditional.search(s):
         return ''
     negated=re.compile(
-                 r"(?:不是|并非|唔係|沒有|没有|没|沒)(?:说|說|叫你|让你|讓你|想|要|要求)?(?:不要|别|唔好|退订)|"
+                 r"(?:不是|并非|唔係|沒有|没有|没|沒)(?:说|說|叫你|让你|讓你|想|要|要求)?(?:不要|别|唔好|唔使|退订)|"
+                 r"(?:不是|并非|唔係)(?:说|說|话|叫你)?(?:电话|短信|短讯)[^,]{0,7}都(?:不要|别|唔)|"
+                 r"\bi(?:'m| am) not saying\b|"
                  r"(?:不想|不要|唔想|唔好|别)(?:帮我|幫我)?(?:退订|停止|撤回|撤销|撤銷|收返)|"
                  r"\b(?:do not|don'?t|never) (?:want to )?(?:stop|unsubscribe|opt out|withdraw|revoke)|"
                  r"\bi (?:never|did not|didn't) (?:say|said|ask)\b|not asking .*stop|"
@@ -111,28 +156,32 @@ def _refusal(s,channel):
         s=','.join(piece for piece in clauses if not negated.search(piece))
         if not s.strip(' ,'):
             return ''
-    if re.search(r"(?:撤回|撤销|撤銷|收返).{0,12}(?:同意|授权|授權|许可|許可)|"
-                 r"\b(?:withdraw|revoke) (?:my )?(?:consent|permission)\b|"
-                 r"\b(?:retiro|revoco) (?:mi )?(?:consentimiento|permiso)\b",s):
-        calls=bool(re.search(r"电话|来电|\bcalls?\b|llamad|llamar",s))
-        texts=bool(re.search(r"短信|短讯|简讯|\b(?:sms|texts?|messages?)\b|mensaje",s))
-        if calls or texts:
-            return 'all' if calls and texts else 'voice' if calls else 'sms'
+    s=_LIMITED_CALL.sub('',_OTHER_PERSON.sub('',_NO_FORWARD.sub('',s)))
+    method=_BY_CHANNEL.search(s)
+    if method:
+        # An email-only objection stays in the note. Phone records have no linked mailbox.
+        return _channels(s[method.end():])
+    if _WITHDRAW.search(s) and not _PRIVATE_WITHDRAWAL.search(s):
+        scope=_channels(s)
+        if scope:
+            return scope
         if re.search(r"联系|联络|搵我|\bcontact",s):
             return 'all'
-    if re.search(r"(?:不要|别|不用|唔好|咪|请勿|停止|不想|唔想|拒绝)(?:再|继续|再来|一切|任何)?(?:联系|联络|搵我|找我|打扰)"
+    if re.search(r"(?:电话(?:和|同|、)?(?:短信|短讯|简讯)|(?:短信|短讯|简讯)(?:和|同|、)?电话)都(?:不要了|别(?:再)?来|唔要)|"
+                 r"(?:不要|别|不用|唔好|唔使|咪|请勿|停止|不想|唔想|拒绝)(?:再|继续|再来|一切|任何)?(?:联系|联络|搵我|找我|打扰)"
                  r"|\b(?:do not|don'?t|never) (?:contact|reach out)\b|stop contacting|no me (?:vuelvan? a )?contact"
                  r"|no (?:vuelvan? a |quiero que )(?:contactarme|me contacten)|dejen? de contactarme|^stopall$",s):
         return 'all'
-    voice=bool(re.search(r"(?:不要|别|不用|唔好|咪|停止|不想|唔想|请勿|拒绝)(?:再)?(?:给我|俾我|向我|接)?"
-                         r"(?:打(?:电话|给我|俾我|过来|嚟|來|来)|回电|致电|来电|(?:接|收)(?:到|收)?[^,，]{0,6}电话)"
-                         r"|\b(?:don'?t|do not|never) call\b|stop calling|no more calls|no me (?:vuelvan? a )?llam"
+    voice=bool(re.search(r"(?:不要|别|不用|唔好|唔使|咪|停止|不想|唔想|请勿|拒绝)(?:再)?(?:给我|俾我|向我|接)?"
+                         r"(?:用电话(?:联系|联络|搵)|打(?:电话|给我|俾我|过来|嚟|來|来)|回电|致电|来电|(?:接|收)(?:到|收)?[^,，]{0,6}电话)"
+                         r"|\b(?:don'?t|do not|never) (?:call\b|ring(?= me\b| back\b|[,! ]*$))|stop calling|stop ringing(?= me\b|[,! ]*$)|no more calls|no me (?:vuelvan? a )?(?:llam|marque[ns]?\b)"
                          r"|(?:no vuelvan? a |dejen? de )llamarme|no quiero que me llam|no (?:quiero )?(?:más )?llamadas",s))
     # Only carry "don't send again" across a comma when the immediately
     # preceding subject is messages. An order or shipment is not an opt-out.
-    sms=bool(re.search(r"退订|拒收短信|不收短信|(?:别|不要|唔好|咪|请勿|不用|不想|停止|唔想)[^,，]{0,9}(?:短信|简讯|短讯|信息|讯息|发(?:送)?(?:任何|这种)?消息)"
-                       r"|(?:短信|简讯|短讯|消息)(?:太多|太频繁)?[了啦]?\s*[,，]\s*(?:请|以后|麻烦|麻煩)?(?:别|不要|请勿|唔好)再发(?:给我)?[了啦吧]?(?=[,，\s]|$)"
-                       r"|\b(?:stop (?:texting|sending(?:$| .{0,16}(?:texts?|messages?|sms))|messaging|texts|sms)|unsubscribe|opt[- ]?out)\b|"
+    sms=bool(re.search(r"退订(?!会员|订单|月卡|套餐|服务|产品)|拒收短信|不收短信|(?:别|不要|唔好|唔使|咪|请勿|不用|不想|停止|唔想)(?!(?:再)?(?:保存|[转轉]发|[记記][录錄]|留底))[^,，]{0,9}(?:短信|简讯|短讯|信息|讯息|发(?:送)?(?:任何|这种)?消息)"
+                       r"|(?:短信|简讯|短讯|消息)(?:太多|太频繁)?[了啦]?\s*[,，]?\s*(?:请|以后|麻烦|麻煩|也)?(?:别|不要|请勿|唔好)再发(?:给我)?[了啦吧]?(?=[,，\s]|$)"
+                       r"|\b(?:take|remove) me (?:off|from) (?:your |the )?(?:text|sms)(?: message)? list\b"
+                       r"|\b(?:stop receiving (?:texts?|messages?|sms)|stop (?:texting|sending(?:$| .{0,16}(?:texts?|messages?|sms))|messaging|texts|sms)|unsubscribe|opt[- ]?out)\b|"
                        r"\b(?:do not|don'?t|never|no more) (?:send .{0,16}(?:text|message|sms)|text|message|sms)|"
                        r"no (?:me )?(?:mandes?|manden|envíes?|envíen|envies?|envien|quiero|vuelvan? a (?:enviar|mandar))[^,]{0,16}(?:mensaje|sms)|"
                        r"\b(?:quiero darme|dame|denme) de baja\b|"
@@ -140,8 +189,8 @@ def _refusal(s,channel):
     if re.search(r"(?:^|[-:;,，。! ])stop[.! ]*$",s):
         if channel=='voice': voice=True
         else: sms=True
-    if (voice and (sms or re.search(r'\b(?:or|and) (?:text|message)|[也和、]别发短信|\b(?:ni|y|o) (?:me )?(?:enví|mand|mensajes?|sms)',s))
-            or sms and re.search(r'\b(?:or|and) call(?:ing)?\b|(?:mensajes?|sms) (?:ni|y|o) (?:me )?(?:llam(?:adas?|es|en|ar(?:me)?))\b|(?:短信|简讯|短讯|消息|信息|讯息)(?:或者|或|和|及|同埋|同|、)(?:给我|俾我)?打(?:电话|俾我|嚟|给我)',s)):
+    if (voice and (sms or re.search(r'\b(?:or|and) (?:text|message)(?! (?:me )?(?:[^,]{0,30} )?instead\b)|[也和、]别发短信|\b(?:ni|y|o) (?:(?:a|me) )?(?:enví|mand|mensajes?|sms)',s))
+            or sms and re.search(r'\b(?:or|and) call(?:ing)?\b(?! (?:me )?(?:[^,]{0,30} )?instead\b)|\by tampoco me (?:llame[ns]?|marque[ns]?)\b|(?:mensajes?|sms) (?:ni|y|o) (?:me )?(?:marque[ns]?|llam(?:adas?|es|en|ar(?:me)?))\b|(?:短信|简讯|短讯|消息|信息|讯息)(?:或者|或|和|及|同埋|同|、)(?:给我|俾我)?打(?:电话|俾我|嚟|给我)',s)):
         return 'all'
     return 'voice' if voice else 'sms' if sms else ''
 
@@ -168,7 +217,7 @@ _HOLD = re.compile(
     r"保密|私密|守秘密|當我冇講過|当我没说过这段|"
     r"(?:撤回|删[除掉]|刪[除走掉]).{0,10}(?:留言|說的|说的|嗰句|講嘅|消息|那段话|这句话|那句话|記錄|记录)|"
     r"(?:留言|嗰句|说的|說的|那段话|剛才嘅話).{0,8}撤回|"
-    r"(?:别|不要|唔好|请勿|不用|拒绝)(?:再|给我|帮我|幫我)?(?:记|記|录|錄|存|保存|留底|留.{0,4}记[录錄]|传给|转[达達告发]|轉[達告發]|外[传傳]|告诉|告訴|說出去|说出去|講出去|讲出去)|"
+    r"(?:别|不要|唔好|请勿|不用|拒绝)(?:再|给我|帮我|幫我)?(?:记|記|录|錄|存|保存|留底|留.{0,4}记[录錄]|传给|转[达達告发]|轉[達告发發]|外[传傳]|告诉|告訴|說出去|说出去|講出去|讲出去)|"
     r"(?:别|不要|唔好)(?:跟|同|让|讓|俾|畀)(?:店主|老板|老闆|老细|老細|店长|店長)|"
     r"(?:这段|這段|刚才|頭先|剛才|前面).{0,16}(?:删[除掉]|刪[除走掉]|抹掉|擦掉)|"
     r"\b(?:private message|off the record|confidential|between (?:us|you and me)|keep (?:this|it).{0,16}(?:private|secret)|"
@@ -176,11 +225,12 @@ _HOLD = re.compile(
     r"(?:delete|erase|retract|forget) (?:what i|my (?:message|last|previous)|that part)|"
     r"(?:borr[ae]n?|retiro) (?:mi mensaje|lo que dije)|no (?:lo |la )?compart(?:as?|an)|"
     r"confidencial(?:idad)?|en secreto|entre nosotros|fuera de registro|sin registro|borr(?:alo|a eso|enlo)|"
-    r"no (?:(?:lo|la|le|se|se lo) )?(?:registres?|anotes?|grabes?|guardes?|apuntes?|comentes?|digas?|cuentes?|pases?|archive|reenvies?))\b"
+    r"no (?:(?:lo|la|le|se|se lo) )?(?:registres?|anotes?|grabe[ns]?|guarde[ns]?|apuntes?|comentes?|digas?|cuentes?|pases?|archive|reenvies?))\b"
 )
 def private_request(text):
     s=unicodedata.normalize("NFKD",normalize(text))
-    return bool(_HOLD.search("".join(c for c in s if unicodedata.category(c)!="Mn")))
+    s="".join(c for c in s if unicodedata.category(c)!="Mn")
+    return bool(_PRIVATE_WITHDRAWAL.search(s) or _NO_FORWARD.search(s) or _OTHER_PERSON.search(s) or _HOLD.search(s))
 
 def preference_ack(c,address):
     if address:

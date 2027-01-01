@@ -29,3 +29,9 @@ Choose **来电与短信演练** to practice a call or text. Use **试试周二�
 Pausing new calls does not erase an opt-out on a call already placed. Keep a phone or SMS channel and the original webhook URL active while pending calls finish. Email-only mode starts no callback listener. Reconcile missed requests, opt-outs and pending receipts with your provider before resuming contact.
 
 [Deployment guide](SETUP.md#english-quick-setup) · [Data and security](SECURITY.md) · [Chinese guide](README.md)
+
+## When a caller asks you to stop
+
+“Stop calling and text me instead” blocks calls only. A text opt-out blocks texts. An explicit request to stop both blocks both. These requests never grant permission to use another channel. A request to keep a message private is handled separately.
+
+Review time limits, reported speech and ambiguous requests before taking action. These checks use text rules. Transcription errors and mixed languages can lead to mistakes. If a caller withdraws permission to keep speech, check the provider’s retention settings and any copies or backups separately. A phone number does not prove who owns a mailbox.
