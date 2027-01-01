@@ -4,6 +4,8 @@ A single-store inbox for incoming calls, SMS and follow-up work. The owner can a
 
 [Voice choices](SETUP.md#voices) include three published options per locale. Existing defaults are unchanged. Some alternatives cost more. Confirm availability and pricing with your provider before use.
 
+Start with just email or inbound calls. Add a previously blank account later using the same shop name and private directory. Run `python3 -IB start.py --check` first. The offline check compares local shop details without sending a message or saving a new account. Stop the previous instance and back up the entire directory before changing channels. Keep a separate directory, number, HTTPS origin and webhook port for every store.
+
 ## Local rehearsal
 
 Use Python 3.11+ with SQLite. No pip packages or platform account are required. In the extracted directory run

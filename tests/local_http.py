@@ -2,6 +2,11 @@
 import http.client
 import json
 import threading
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+import start
+from desk import settings
 from urllib.parse import urlencode
 from xml.etree import ElementTree
 from desk.web import Local
@@ -155,3 +160,28 @@ class Loopback(Case):
         self.assertIn('切勿重发',row['step'])
         self.d.mail.return_value.send_message.assert_called_once()
         self.assertEqual(self.fake.sent,[])
+
+    def test_taken_callback_port_keeps_new_shop_empty(self):
+        # A second shop accidentally chooses the running shop's callback port.
+        with tempfile.TemporaryDirectory() as root:
+            p=Path(root)/'config.json'
+            p.write_text(json.dumps(self.c),encoding="utf-8")
+            p.chmod(0o600)
+            with patch.object(start,"Desk",side_effect=AssertionError("book opened")),self.assertRaisesRegex(settings.Problem,"--hooks"):
+                start.main(["--home",root,"--live","--hooks",str(self.hook.server_port)])
+            self.assertFalse((p.parent/"desk.sqlite3").exists())
+            self.assertEqual(self.send_http(self.owner,'/')[0],200)
+
+    def test_taken_owner_port_releases_callback_port(self):
+        with tempfile.TemporaryDirectory() as root:
+            p=Path(root)/'config.json'
+            p.write_text(json.dumps(self.c),encoding="utf-8")
+            p.chmod(0o600)
+            with Local(0,self.d,owner=False) as spare:
+                port=spare.server_port
+            with patch.object(start,"Desk",side_effect=AssertionError("book opened")),self.assertRaisesRegex(settings.Problem,"--port"):
+                start.main(["--home",root,"--live","--hooks",str(port),"--port",str(self.owner.server_port)])
+            self.assertFalse((p.parent/"desk.sqlite3").exists())
+            with Local(port,self.d,owner=False) as reopened:
+                self.assertEqual(reopened.server_port,port)
+            self.assertEqual(self.send_http(self.owner,'/')[0],200)

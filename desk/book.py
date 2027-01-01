@@ -1,6 +1,7 @@
 """Durable, installation-scoped record of requests, consent and provider receipts."""
 from contextlib import contextmanager
 import hashlib
+from itertools import combinations
 import json
 import os
 import re
@@ -37,9 +38,51 @@ BLOCKS={'all':'no_contact','sms':'no_sms','voice':'no_voice'}
 def fresh():
     return secrets.token_hex(16)
 
-def identity(c):
+def identity(c,blank=()):
     keys=[c['name'],c['twilio']['account_sid'],c['twilio']['number'],c['smtp']['sender']]
-    return hashlib.sha256(json.dumps(keys).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(['' if i in blank else v for i,v in enumerate(keys)]).encode()).hexdigest()
+
+def scope(c,seen=None):
+    """Add a missing identity when its channel opens. Never reassign a stored value."""
+    inactive=set()
+    if not set(c["enable"])-{"send_mail"}:
+        inactive.update((1,2))
+    if "send_mail" not in c["enable"]:
+        inactive.add(3)
+    if seen is None:
+        return identity(c,inactive)
+    # Older releases store just the digest, without a list of active channels.
+    # Try only blanking optional fields, never blanking the shop name.
+    for count in range(4):
+        for blank in combinations((1,2,3),count):
+            if identity(c,blank)==seen:
+                return identity(c,inactive.intersection(blank))
+    raise Problem("店名、通信账户、号码或发件地址与本店记录不符。请恢复原配置，停用通道只从 enable 移除。")
+
+def inspect_scope(home,c):
+    """Read installation metadata only. No drafts, contact rows or pending sends are changed."""
+    path=home/'desk.sqlite3'
+    for ext in ('','-wal','-shm','-journal'):
+        p=path.with_name(path.name+ext)
+        if p.is_symlink() or p.exists():
+            private(p)
+            need(not ext or not p.stat().st_size,
+                 "数据库正在使用或上次写入未收尾。请先核实原实例和完整备份，再做检查。")
+    if not path.exists():
+        return '新目录，还没有正式记录'
+    try:
+        # SQLite query only. Close even if the stored schema is not supported.
+        db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=1)
+        try:
+            db.execute("PRAGMA query_only=ON")
+            db.execute("PRAGMA trusted_schema=OFF")
+            row=db.execute("SELECT value FROM installation WHERE key='scope'").fetchone()
+        finally:
+            db.close()
+    except (sqlite3.Error,OSError) as exc:
+        raise Problem("正式记录暂时无法读取，请核对文件权限和完整备份。未改动记录。") from exc
+    need(row and isinstance(row[0],str) and row[0],"正式记录缺少门店标识，请核对备份")
+    return '下次正式启动会在本店补接新通道' if scope(c,row[0])!=row[0] else '与本店记录一致'
 
 def address_ok(v,kind):
     return isinstance(v,str) and bool(is_address(v) if kind=='email' else PHONE.fullmatch(v))
@@ -97,16 +140,21 @@ class Book:
             p=self.path.with_name(self.path.name+ext)
             if p.is_symlink() or p.exists():
                 private(p)
-        if not self.path.exists():
+        fresh_file=not self.path.exists()
+        if fresh_file:
             os.close(os.open(self.path,os.O_EXCL|os.O_CREAT|os.O_WRONLY,0o600))
         with self.tx() as db:
             for sql in SCHEMA.split(';'):
                 if sql.strip():
                     db.execute(sql)
-            fp=identity(c)
-            db.execute("INSERT OR IGNORE INTO installation VALUES ('scope',?)",(fp,))
-            need(db.execute("SELECT value FROM installation WHERE key='scope'").fetchone()[0]==fp,
-                 "店名、账户或收发身份与本地记录不符，请为新店使用独立目录")
+            if fresh_file:
+                db.execute("INSERT INTO installation VALUES ('scope',?)",(scope(c),))
+            row=db.execute("SELECT value FROM installation WHERE key='scope'").fetchone()
+            need(row and isinstance(row[0],str) and row[0],"正式记录缺少门店标识，请核对备份")
+            seen=row[0]
+            target=scope(c,seen)
+            if seen!=target:
+                db.execute("UPDATE installation SET value=? WHERE key='scope'",(target,))
             # A crash during a submission is not a confirmed failure. Never retry it automatically.
             db.execute("UPDATE journal SET status='unknown',revision=revision+1 WHERE status='submitting'")
 

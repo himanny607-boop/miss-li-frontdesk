@@ -14,7 +14,16 @@ if sys.version_info < (3,11):
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from desk import settings
 from desk.engine import Desk
+from desk.book import inspect_scope
 from desk.web import Local,single
+
+def listen(stack,port,owner):
+    try:
+        return stack.enter_context(Local(port,None,owner=owner))
+    except OSError as exc:
+        msg=("店主页端口不可用，去掉 --port 让本机自动选择。" if owner else
+             "回调端口不可用。请为不同门店选择不同的 --hooks 端口，并核对各店的 /v1/ 代理目标。")
+        raise settings.Problem(msg) from exc
 
 def main(argv=None):
     os.umask(0o077)
@@ -40,23 +49,40 @@ def main(argv=None):
         print('已写入空白配置。未连接任何服务。',home/'config.json')
         return 0
     c=settings.get(home,args.live or args.check)
+    needs_hooks=args.live or args.check
+    needs_hooks=needs_hooks and bool(set(c['enable'])-{'send_mail'})
+    settings.need(0<=args.port<=65535 and 1<=args.hooks<=65535 and (not needs_hooks or args.port!=args.hooks),
+                  "请检查端口范围。店主页与回调端口必须不同")
     if args.check:
-        print("配置格式通过，尚未实测账户、费用、来电、送达或声音。")
+        print("配置格式通过。"+inspect_scope(home,c)+"。")
+        labels=dict(receive_calls="接电话",receive_sms="收短信",place_calls="打电话",send_sms="发短信",send_mail="发邮件")
+        print("已选通道", "、".join(labels[k] for k in settings.CHANNELS if k in c["enable"]))
+        if needs_hooks:
+            print("仅将本店 /v1/ 转发到本机回调端口",args.hooks,"，勿公开店主页。")
+        else:
+            print("只发邮件，无需公网回调。")
+        if "send_sms" in c["enable"] and "receive_sms" not in c["enable"]:
+            print("请先配置 receive_sms 和入站回调。否则本店看不到客户回复的退订。")
+        if set(c["enable"]) & {"send_mail","place_calls","send_sms"}:
+            print("每日主动提交次数上限",c["daily_attempts"],"。它不能限制账单金额。")
+        print("来电文字模型已允许" if c["model"]["share_text"] else "来电文字模型已关闭")
+        print("未启动真实通道，未连接服务商。尚未实测端口占用、账户、费用、来电、送达或声音。")
         return 0
-    settings.need(0<=args.port<=65535 and 1<=args.hooks<=65535 and args.port!=args.hooks,
-                  "店主页与回调端口必须不同")
     with single(home,args.live),contextlib.ExitStack() as stack:
+        # Reserve both sockets before adding any new account to the store.
+        hooks=listen(stack,args.hooks,False) if needs_hooks else None
+        owner=listen(stack,args.port,True)
         d=Desk(home,c,live=args.live)
+        owner.desk=d
         if args.live:
             print('正式模式，已允许',', '.join(c['enable']),'。服务商可能收费。')
-            if set(c['enable'])-{'send_mail'}:
-                hooks=stack.enter_context(Local(args.hooks,d,owner=False))
+            if hooks:
+                hooks.desk=d
                 threading.Thread(target=hooks.serve_forever,daemon=True).start()
                 stack.callback(hooks.shutdown)
                 print("只把配置域名的 /v1/ 转发到",hooks.origin)
         else:
             print('本机练习模式。没有接入真实通道，不拨号、不发送。')
-        owner=stack.enter_context(Local(args.port,d))
         link=owner.origin+'/#'+owner.key
         print('店主私有入口，请勿转发、截图或公开映射',flush=True)
         if not args.open or not webbrowser.open(link):

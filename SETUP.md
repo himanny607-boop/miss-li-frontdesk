@@ -42,7 +42,19 @@ python3 -IB start.py --check
 python3 -IB start.py --live --open
 ```
 
-`--check` 只验配置格式，不连接服务商。`--live` 才打开配置中列出的真实通道。右上角会显示“正式 · 可能计费”。每次主动联系都要在本机检查草稿、对象、许可和费用，15 分钟后旧草稿失效。仅改文件不会热更新，需停止并重新启动。
+`--check` 核对配置格式、已保存的门店标识和端口参数，列出启用的通道以及主动提交次数上限。它不会改数据库、占用端口或连接服务商。看到通过，仍需核实回调、权限和费用。`--live` 才打开配置中列出的真实通道。右上角会显示“正式 · 可能计费”。每次主动联系都要在本机检查草稿、对象、许可和费用，15 分钟后旧草稿失效。仅改文件不会热更新，需停止并重新启动。
+
+## 分步接入和停用
+
+例如，您已经用邮箱发信，现在要增加来电。
+
+1. 先停机并备份整个私有目录。保留原店名、邮箱和 `--home` 路径。填写自己的电话账户、号码和域名，在 `enable` 里给 `send_mail` 加上 `receive_calls`。如果要收短信，再加 `receive_sms`。
+2. 运行 `--check`。看到“补接新通道”，说明这家店原来留空的账户信息将在下次正式启动时填入。请再对照服务商后台核对号码归属和费用。正式启动之前仍可恢复原配置。
+3. 若本机还有另一家店，使用独立的号码、目录和域名，并在检查和启动两条命令中给第二家店加 `--hooks 8062`。把第二个域名的回调转到对应的端口。端口已被占用时，程序会在写入新账户之前停止。
+4. 正式启动，验证通道后再切换真实流量。先接电话后加邮箱也一样。停用某项时从 `enable` 移除，保留原有的店名、账户标识、号码和发件地址。只要旧版曾记过这些值，即使当时没开通也要保留。
+5. 若发短信，请先接好收短信回调并验证退订能入账。在程序停机或收信关闭期间，先去服务商核对是否有新的退订，再决定是否联系。
+
+如果要换店、换已记录的号码或发件地址，请先停机备份，核实原门店的拒收、已发送和待办记录。这个版本不提供跨店合并。切勿借用别家店的数据目录。
 
 ## 电话和短信的 HTTPS 入口
 
@@ -99,7 +111,7 @@ desk.example.org {
 }
 ```
 
-先核对 [Twilio 语音表](https://www.twilio.com/docs/voice/twiml/say/text-speech) 与实际费用。部分声音另收费。运行 `python3 -IB start.py --check` 只核对选项，没有试听、打电话或验证账户权限。正式接待前，分别听日期、数字、重音与改口。回到旧版时先移除新增的 `voice` 字段，旧版会拒绝不认识的字段。停用时照 [停用与恢复](SECURITY.md) 核对未完成的发送和最新拒联。
+先核对 [Twilio 语音表](https://www.twilio.com/docs/voice/twiml/say/text-speech) 与实际费用。部分声音另收费。运行 `python3 -IB start.py --check` 只核对选项，没有试听、打电话或验证账户权限。正式接待前，分别听日期、数字、重音与改口。回到不支持声音选择的最初版本时先移除新增的 `voice` 字段，旧版会拒绝不认识的字段。停用时照 [停用与恢复](SECURITY.md) 核对未完成的发送和最新拒联。
 
 For a different voice, set the optional top-level `voice` field for your store's `locale`. Use the matching row above. Omit the field to keep the original default. Check local availability and pricing before switching. The older preview requires removing this optional field before restart.
 
