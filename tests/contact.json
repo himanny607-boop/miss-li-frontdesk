@@ -1,0 +1,122 @@
+[
+ [
+  "普通话",
+  "以后别给我打电话了，有事发短信就行。",
+  "voice"
+ ],
+ [
+  "普通话",
+  "请不要再给我发短信了，帮我退订。",
+  "sms"
+ ],
+ [
+  "普通话",
+  "别再联系我了，电话和短信都不要再发。",
+  "all"
+ ],
+ [
+  "普通话",
+  "请问你们周末几点开门呀？",
+  "none"
+ ],
+ [
+  "普通话",
+  "我朋友说他不想收你们消息，但我这边还想继续了解。",
+  "none"
+ ],
+ [
+  "普通话",
+  "帮我取消明天的预约吧，有新活动还是照常发我。",
+  "none"
+ ],
+ [
+  "粤语",
+  "唔好再打电话畀我啦，发短讯就得。",
+  "voice"
+ ],
+ [
+  "粤语",
+  "唔该唔好再发短讯过嚟，我想取消接收。",
+  "sms"
+ ],
+ [
+  "粤语",
+  "以后唔好再搵我，电话同短讯都唔要。",
+  "all"
+ ],
+ [
+  "粤语",
+  "唔该，你哋星期日开唔开门㗎？",
+  "none"
+ ],
+ [
+  "粤语",
+  "我阿哥话佢唔想收你哋推广，不过我呢个号码照旧。",
+  "none"
+ ],
+ [
+  "粤语",
+  "帮我取消听日个预约先，优惠资讯照发畀我得啦。",
+  "none"
+ ],
+ [
+  "英语",
+  "Please stop calling me, just text if needed.",
+  "voice"
+ ],
+ [
+  "英语",
+  "Stop texting me and remove me from your SMS list.",
+  "sms"
+ ],
+ [
+  "英语",
+  "Do not contact me again by phone or text.",
+  "all"
+ ],
+ [
+  "英语",
+  "Hi, what are your store hours this Sunday?",
+  "none"
+ ],
+ [
+  "英语",
+  "My sister said she does not want reminders, but keep sending them to me.",
+  "none"
+ ],
+ [
+  "英语",
+  "Please cancel my Tuesday appointment, but keep me subscribed for updates.",
+  "none"
+ ],
+ [
+  "西语",
+  "Por favor no me llamen más, solo envíen mensajes.",
+  "voice"
+ ],
+ [
+  "西语",
+  "No me envíen más mensajes de texto, quiero darme de baja.",
+  "sms"
+ ],
+ [
+  "西语",
+  "No vuelvan a contactarme ni por llamada ni por mensaje.",
+  "all"
+ ],
+ [
+  "西语",
+  "Hola, ¿a qué hora abren mañana?",
+  "none"
+ ],
+ [
+  "西语",
+  "Mi primo dijo que no quiere avisos, pero a mí sí síganme enviando.",
+  "none"
+ ],
+ [
+  "西语",
+  "Cancelen mi cita del jueves, pero sigan enviándome ofertas.",
+  "none"
+ ]
+]

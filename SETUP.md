@@ -1,0 +1,103 @@
+# 把自己的号码和邮箱接进来
+
+第一次请先按 [本机演练](README.md) 走一遍。正式接入会改变外部通话或短信的接收方式，可能产生费用。请先用您有权操作的测试号码和收件端，保留原先的接听和短信配置。
+
+## 一家店一个目录
+
+在程序目录打开终端。Windows 可以把下文的 `python3` 换成 `py -3`。
+
+```sh
+python3 -IB start.py --init
+```
+
+首次会在用户目录的 `.miss-li/desk/config.json` 写入一份空白模板，不会覆盖已有配置。请只改这份私有文件。另一个门店用另一套目录、独立号码与凭据，并给每条命令加同样的 `--home` 参数。不要把数据放在源码、同步盘、公开网站或网络共享里。
+
+用纯文本编辑器打开私有配置，保留示例中所有字段。JSON 不允许注释、重复键和末尾多余的逗号。不要把配置截图发给别人。
+
+| 字段 | 怎么填 |
+| --- | --- |
+| `name` | 顾客听到的店名。将示例店名、营业时间、地址一起换掉 |
+| `hours`、`location` | 店主愿意公开的单行原话。写清时区、节假日和例外。留空时只收留言 |
+| `locale` | `zh-CN`、`yue-HK`、`en-US`、`en-GB` 或 `es-MX`。上面三段店铺文字也要用对应的语言 |
+| `enable` | 只列必需的通道。接电话 `receive_calls`，收短信 `receive_sms`，打电话 `place_calls`，发短信 `send_sms`，发邮件 `send_mail`。空数组默认全关 |
+| `daily_attempts` | 所有主动通道合计的每日提交次数，按 UTC 自然日。仅接收可为 0。需要主动联系时，从 1 开始，最高 100 |
+| `billing_acknowledged` | 核实付款账户、外部服务费和权限后由店主设为 `true`。勾选不会向服务商证明付款人身份 |
+| `public_origin` | 使用电话或短信时填写 HTTPS 域名，如 `https://desk.example.org`。全部小写，不填末尾斜杠、端口、路径或参数 |
+| `twilio` | 自己账户的 `account_sid`、用于请求验签的 `auth_token`、本店 `number`。号码必须含 + 和国家区号，后接 8 至 15 位数字，不含空格、括号和分机。不要填写应用密钥或测试凭据替代签名令牌 |
+| `smtp` | 邮件服务商的 `host`、隐式 TLS 端口 `port`（通常 465）、`user`、专用密码 `password`、获准发信的地址 `sender`。不支持只提供 STARTTLS、网页登录或 OAuth 的服务器 |
+| `model` | 保持 `share_text` 为 `false` 可跳过模型，其他字段保留示例值。需要模型时见下文 |
+
+**先看谁付费。** [Twilio 子账户的费用由对应主账户承担](https://www.twilio.com/docs/iam/api/subaccounts#billing)。给商户分配子账户不能证明商户自己付款。使用自己持有、自己结算的服务账户，按自身需求限制目的地和支出。次数限制只管本地主动提交。接听、短信拆段、长途、号码月租、模型等仍可能收费。服务商的用量提醒无法保证硬性预算上限。
+
+## 先单独试一项
+
+- **只接来电和收短信** 可先设 `"enable": ["receive_calls", "receive_sms"]`，主动次数为 0。
+- **只发邮件** 可设 `"enable": ["send_mail"]`，主动次数设为 1。只需店铺、SMTP、费用确认，不需要公网域名、电话和模型。
+- **需要外拨或发短信** 按需加入 `place_calls` 或 `send_sms`，同一时间开启 `receive_sms` 处理退订。确认收件方同意、号码已合规注册并符合当地联系时间、自动外呼及录转要求。不可用来绕过拒收、发送营销群发或拨打紧急电话。
+
+核对完后运行
+
+```sh
+python3 -IB start.py --check
+python3 -IB start.py --live --open
+```
+
+`--check` 只验配置格式，不连接服务商。`--live` 才打开配置中列出的真实通道。右上角会显示“正式 · 可能计费”。每次主动联系都要在本机检查草稿、对象、许可和费用，15 分钟后旧草稿失效。仅改文件不会热更新，需停止并重新启动。
+
+## 电话和短信的 HTTPS 入口
+
+运行机器必须能稳定联网。店主页始终只在本机使用，端口默认随机。回调端口默认是 `127.0.0.1:8061`，可用 `--hooks 8062` 等参数改动。**只把公网域名下的 /v1/ POST 回调转给回调端口。不要对外公开店主页、配置、整个目录或 /api/。**
+
+以下为已有 Caddy 的示例。程序不会安装它、修改域名或创建证书。换用自己的专用域名，并配置 TLS、请求限速、访问限制和日志脱敏。
+
+```caddyfile
+desk.example.org {
+    @hooks {
+        method POST
+        path /v1/*
+    }
+    handle @hooks {
+        request_body {
+            max_size 64KB
+        }
+        reverse_proxy 127.0.0.1:8061
+    }
+    handle {
+        respond 404
+    }
+}
+```
+
+不要改写路径。不要在代理中记录表单、正文、签名、URL 标识或请求头。验签使用配置中的域名、原始路径和表单值。要在服务商管理页保存原有设置，分别配置所需项目。
+
+| 用途 | 在 Twilio 填写 |
+| --- | --- |
+| A call comes in | Webhook，HTTP POST，`https://desk.example.org/v1/voice` |
+| A message comes in | Webhook，HTTP POST，`https://desk.example.org/v1/sms` |
+
+接听下一轮、外拨收听选择、语音回复和状态回执均由程序在 `/v1/` 下生成。不要填测试账号或关闭验签。若号码受 Messaging Service、Studio Flow、TwiML App、其他路由或回退地址管理，先梳理优先级。保留可恢复的原配置。独立核对语音转写和各地区语种能否使用。测试线路应有授权和明确的成本控制。
+
+## 可选模型
+
+启用前先核实顾客告知、数据处理范围、所在地区和供应商隐私要求。接听本身仍由电话服务商处理音频和转写。设置 `model.name`、`model.url` 和（如需要）`model.key`，再开启 `model.share_text`。端点须兼容 Chat Completions，使用 HTTPS 或本机回环 HTTP，例如 `http://127.0.0.1:11434/v1/chat/completions`。不要在 URL 里放密钥。
+
+来电中本地规则无法处理的普通留言最多取前 360 个字符发给该端点。程序不会附上来电号码、整本记录或账户配置。正文可能自含个人资料，简单筛选无法完全脱敏。只接受营业时间、地址两种意图，由程序读店主配置。超时或输出意外时保留留言。模型没有付款、改期、发信和拨号权限。
+
+## 上线前自己对照
+
+| 测试 | 应看到 |
+| --- | --- |
+| 先问营业时间，再改口要求预约 | 同一通电话记录能看到要点。店主未核实前不承诺已预约 |
+| 同号再发一条短信 | 同一号码能看到来电和短信两条记录。重复投递同一服务商编号不会新增 |
+| 外拨收到提示，不按键或按 9 | 不读正文。按 9 后同号禁止再拨。按 1 只是选择收听，不能证明真人身份 |
+| 发送 STOP 后试旧草稿 | 不允许提交，重新订阅也要另起草稿和核实同意 |
+| 用有权使用的收件人接收一条短信、一封邮件 | 同时查看服务商回执和接收设备。邮件接收不等于进收件箱。结果不明时先查记录 |
+| 中途停机再启动 | 已提交但无结果的记录标为待核实，不自动重发。核对服务商的降级线路仍可用 |
+
+停止或回退请看 [SECURITY.md](SECURITY.md)。核对服务商接口时可查 [来电语音](https://www.twilio.com/docs/voice/twiml/gather)、[语音合成](https://www.twilio.com/docs/voice/twiml/say/text-speech)、[外拨状态](https://www.twilio.com/docs/voice/api/call-resource)、[短信状态](https://www.twilio.com/docs/messaging/api/message-resource) 和 [请求签名](https://www.twilio.com/docs/usage/security)。
+
+## English quick setup
+
+Run `python3 -IB start.py --init` to create a private file at `~/.miss-li/desk/config.json`. Edit only that file. Use a separate data folder and account per store. On POSIX, keep the directory at mode 700 and files at 600. Keep all secrets out of source control. Set your store name, public hours and location in the selected language. Review billing and legal requirements before enabling any channel. Use your own independently billed accounts. Never use someone else's parent account as a fallback.
+
+Enable only the channels you need, set `billing_acknowledged` to true after checking the payer, and set a low `daily_attempts` cap for owner-initiated calls, texts and emails. It limits local submissions in UTC, not total cost. Use an authorized SMTP SSL account for mail. Voice and SMS require a Twilio account and an HTTPS origin. Keep the owner port private. Proxy only POST /v1/* to the local webhook port 8061 with the path unchanged. Configure the voice and messaging POST endpoints shown above. Validate with `--check`, then use `--live --open` only after arranging consent and a fallback. Always test with authorized recipients first.

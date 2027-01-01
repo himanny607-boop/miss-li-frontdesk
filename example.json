@@ -1,0 +1,28 @@
+{
+  "name": "云杉工作室",
+  "locale": "zh-CN",
+  "hours": "周一到周五上午九点到下午六点",
+  "location": "请在来店前联系店主确认地址",
+  "enable": [],
+  "daily_attempts": 0,
+  "billing_acknowledged": false,
+  "public_origin": "",
+  "twilio": {
+    "account_sid": "",
+    "auth_token": "",
+    "number": ""
+  },
+  "smtp": {
+    "host": "",
+    "port": 465,
+    "user": "",
+    "password": "",
+    "sender": ""
+  },
+  "model": {
+    "url": "",
+    "name": "",
+    "key": "",
+    "share_text": false
+  }
+}

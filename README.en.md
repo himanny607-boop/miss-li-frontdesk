@@ -1,0 +1,25 @@
+# Miss Li · Self-hosted front desk
+
+A single-store inbox for incoming calls, SMS and follow-up work. The owner can approve one outbound voice message, text or email at a time. [MIT](LICENSE) covers the software. Bring your own Twilio number, SMTP account and optional model endpoint. Your providers charge for usage. The owner interface is in Simplified Chinese.
+
+## Local rehearsal
+
+Use Python 3.11+ with SQLite. No pip packages or platform account are required. In the extracted directory run
+
+```sh
+python3 -IB start.py --open
+```
+
+On Windows use `py -3 -IB start.py --open`. This opens a loopback-only owner page with a short-lived session secret. Keep the terminal open and keep the URL private. Stop with Ctrl+C. Rehearsal uses fictional input, a separate database and text previews. It cannot send, call or access a model endpoint.
+
+Choose **来电与短信演练** to practice a call or text. Choose **新建联系** to prepare a call, SMS or email. Review the draft, tick both confirmations, then rehearse. On a practice call, try the recipient's side, including keypad choice, reply and voicemail.
+
+## Scope
+
+- Incoming calls announce the business, AI and transcription. The assistant can share owner-approved hours or location and take messages in up to three short turns. Choose one locale per store from Mandarin, Hong Kong Cantonese, US English, UK English or Mexican Spanish.
+- A caller using the outbound channel hears a generic prompt first. The recipient can press 1 for a non-sensitive message and optionally leave a transcribed reply, or 9 to stop calls. DTMF does not prove identity. Do not use this feature for confidential or emergency communications.
+- Owner-approved SMS and plain-text SMTP-over-TLS email go to one recipient at a time. Carrier delivery and mail submission are recorded separately. This version has no mailbox reader, auto-booking, bulk marketing, call transfer or multi-user access.
+- The optional Chat Completions classifier is off by default. It can only select an intent. It cannot execute actions or write its own spoken answers.
+- The verification suite uses fictional accounts and loopback. Test on your own authorized endpoints before routing real traffic. Results depend on the provider, account approvals, service coverage and local law.
+
+[Deployment guide](SETUP.md#english-quick-setup) · [Data and security](SECURITY.md) · [Chinese guide](README.md)

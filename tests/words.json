@@ -1,0 +1,102 @@
+[
+ [
+  "zh",
+  "请别再给我发短信了。",
+  "sms"
+ ],
+ [
+  "zh",
+  "以后不要给我打电话。",
+  "voice"
+ ],
+ [
+  "zh",
+  "电话、短信和邮件都别再联系我了。",
+  "all"
+ ],
+ [
+  "zh",
+  "帮我取消明天的预约吧。",
+  "none"
+ ],
+ [
+  "zh",
+  "如果我停掉短信，会漏掉预约提醒吗？",
+  "none"
+ ],
+ [
+  "yue",
+  "唔好再发短讯俾我啦。",
+  "sms"
+ ],
+ [
+  "yue",
+  "以后唔好再打电话嚟。",
+  "voice"
+ ],
+ [
+  "yue",
+  "电话、短讯同电邮都唔好再搵我。",
+  "all"
+ ],
+ [
+  "yue",
+  "唔该帮我取消听日个预约。",
+  "none"
+ ],
+ [
+  "yue",
+  "如果我停咗短讯，会漏咗预约提醒吗？",
+  "none"
+ ],
+ [
+  "en",
+  "Please stop texting me.",
+  "sms"
+ ],
+ [
+  "en",
+  "Please don't call me anymore.",
+  "voice"
+ ],
+ [
+  "en",
+  "Please stop contacting me by phone, text, or email.",
+  "all"
+ ],
+ [
+  "en",
+  "Can you cancel my appointment for tomorrow?",
+  "none"
+ ],
+ [
+  "en",
+  "What happens if I opt out of texts?",
+  "none"
+ ],
+ [
+  "es",
+  "Por favor ya no me manden mensajes de texto.",
+  "sms"
+ ],
+ [
+  "es",
+  "Por favor ya no me llamen por teléfono.",
+  "voice"
+ ],
+ [
+  "es",
+  "Ya no me contacten por teléfono, mensaje ni correo.",
+  "all"
+ ],
+ [
+  "es",
+  "¿Me pueden cancelar mi cita de mañana?",
+  "none"
+ ],
+ [
+  "es",
+  "¿Qué pasa si dejo de recibir mensajes de texto?",
+  "none"
+ ]
+]

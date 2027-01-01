@@ -1,0 +1,122 @@
+[
+ [
+  "普通话",
+  "你好，请问你们今天几点关门啊？",
+  "hours"
+ ],
+ [
+  "普通话",
+  "周末你们几点开始营业？",
+  "hours"
+ ],
+ [
+  "普通话",
+  "请问你们店具体在哪个位置？",
+  "location"
+ ],
+ [
+  "普通话",
+  "我想约明天下午过去办点事。",
+  "appointment"
+ ],
+ [
+  "普通话",
+  "你们上次服务态度太差了，我要投诉。",
+  "concern"
+ ],
+ [
+  "普通话",
+  "你们店地址在哪呀，顺便帮我约个周六的号。",
+  "appointment"
+ ],
+ [
+  "香港粤语",
+  "唔该，你哋今日几点收铺呀？",
+  "hours"
+ ],
+ [
+  "香港粤语",
+  "星期日你哋几点开门营业㗎？",
+  "hours"
+ ],
+ [
+  "香港粤语",
+  "请问你哋间铺喺边度㗎？",
+  "location"
+ ],
+ [
+  "香港粤语",
+  "我想约听日下昼过嚟。",
+  "appointment"
+ ],
+ [
+  "香港粤语",
+  "我上次嚟等咗好耐都冇人理，我要投诉。",
+  "concern"
+ ],
+ [
+  "香港粤语",
+  "你哋地址喺边呀，同埋帮我约埋下个礼拜二。",
+  "appointment"
+ ],
+ [
+  "英语",
+  "Hi, what time do you close today?",
+  "hours"
+ ],
+ [
+  "英语",
+  "Are you guys open on Sundays?",
+  "hours"
+ ],
+ [
+  "英语",
+  "Could you tell me your store address?",
+  "location"
+ ],
+ [
+  "英语",
+  "I'd like to book an appointment for tomorrow afternoon.",
+  "appointment"
+ ],
+ [
+  "英语",
+  "I had a really bad experience last visit and want to file a complaint.",
+  "concern"
+ ],
+ [
+  "英语",
+  "Where are you located, and can I also schedule an appointment for Friday?",
+  "appointment"
+ ],
+ [
+  "美墨西班牙语",
+  "Hola, ¿a qué hora cierran hoy?",
+  "hours"
+ ],
+ [
+  "美墨西班牙语",
+  "¿A qué hora abren los domingos?",
+  "hours"
+ ],
+ [
+  "美墨西班牙语",
+  "Disculpe, ¿cuál es la dirección de la tienda?",
+  "location"
+ ],
+ [
+  "美墨西班牙语",
+  "Quiero hacer una cita para mañana en la tarde.",
+  "appointment"
+ ],
+ [
+  "美墨西班牙语",
+  "Tuve muy mal servicio la última vez y quiero poner una queja.",
+  "concern"
+ ],
+ [
+  "美墨西班牙语",
+  "¿Dónde están ubicados? Y también quiero agendar una cita para el sábado.",
+  "appointment"
+ ]
+]
