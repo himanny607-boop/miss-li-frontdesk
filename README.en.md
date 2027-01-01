@@ -2,6 +2,8 @@
 
 A single-store inbox for incoming calls, SMS and follow-up work. The owner can approve one outbound voice message, text or email at a time. [MIT](LICENSE) covers the software. Bring your own Twilio number, SMTP account and optional model endpoint. Your providers charge for usage. The owner interface is in Simplified Chinese.
 
+[Voice choices](SETUP.md#voices) include three published options per locale. Existing defaults are unchanged. Some alternatives cost more. Confirm availability and pricing with your provider before use.
+
 ## Local rehearsal
 
 Use Python 3.11+ with SQLite. No pip packages or platform account are required. In the extracted directory run
@@ -12,7 +14,7 @@ python3 -IB start.py --open
 
 On Windows use `py -3 -IB start.py --open`. This opens a loopback-only owner page with a short-lived session secret. Keep the terminal open and keep the URL private. Stop with Ctrl+C. Rehearsal uses fictional input, a separate database and text previews. It cannot send, call or access a model endpoint.
 
-Choose **来电与短信演练** to practice a call or text. Choose **新建联系** to prepare a call, SMS or email. Review the draft, tick both confirmations, then rehearse. On a practice call, try the recipient's side, including keypad choice, reply and voicemail.
+Choose **来电与短信演练** to practice a call or text. Use **试试周二改周三** for a correction on the same call. The owner receives a request for review. The software does not book a slot. Choose **新建联系** to prepare a call, SMS or email. Review the draft, tick both confirmations, then rehearse. On a practice call, try the recipient's side, including keypad choice, reply and voicemail.
 
 ## Scope
 

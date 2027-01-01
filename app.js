@@ -262,7 +262,12 @@ function practice(kind='voice'){
   }
   let text=field('practiceText',kind==='voice'?'客人说':'客人发来',kind==='voice'?'请问你们几点开门？':'周五那单，想改到下午三点。',true,360);
   const id=uid();
-  panel.append(group(button('运行一次',()=>change('practice',{kind,text:text.value,id}),'primary'),button('取消',cancel)));
+  const actions=[button('运行一次',()=>change('practice',{kind,text:text.value,id}),'primary')];
+  if(kind==='voice')actions.push(button('试试周二改周三',()=>change('practice',{
+    kind,id,text:'我想预约周二上午。',correction:'说错了，我想约周三下午三点。'
+  })));
+  actions.push(button('取消',cancel));
+  panel.append(group(...actions));
 }
 $('compose').onclick=()=>{if(!busy)compose();};
 $('practice').onclick=()=>{if(!busy)practice();};

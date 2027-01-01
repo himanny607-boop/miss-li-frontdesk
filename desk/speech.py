@@ -14,6 +14,23 @@ VOICES = {
     "en-GB": ("en-GB","en-GB","Polly.Emma"),
     "es-MX": ("es-MX","es-MX","Polly.Mia"),
 }
+# A store can select a regional voice explicitly. Keep old pricing defaults.
+REGIONAL_VOICES = {
+    'zh-CN':('Polly.Zhiyu', 'Polly.Zhiyu-Neural', 'Google.cmn-CN-Wavenet-B'),
+    'yue-HK':('Google.yue-HK-Standard-C', 'Google.yue-HK-Standard-A', 'Google.yue-HK-Standard-B'),
+    'en-US':('Polly.Joanna', 'Polly.Ruth-Neural', 'Google.en-US-Neural2-D'),
+    'en-GB':('Polly.Emma', 'Polly.Emma-Neural', 'Polly.Brian-Neural'),
+    'es-MX':('Polly.Mia', 'Polly.Mia-Neural', 'Polly.Andres-Neural'),
+}
+
+def voice_for(c):
+    locale=c['locale']
+    stt,lang,default=VOICES[locale]
+    voice=c.get('voice',default)
+    if voice not in REGIONAL_VOICES[locale]:
+        raise ValueError('voice does not match the store locale')
+    return stt,lang,voice
+
 # Each store writes its name, hours and address in the chosen language.
 WORDS = {
  'zh-CN': (
@@ -43,7 +60,7 @@ def word(c,n):
     return WORDS['en' if key.startswith('en-') else key][n].format(name=c['name'])
 
 def xml(c,text,action=None):
-    stt,lang,voice=VOICES[c['locale']]
+    stt,lang,voice=voice_for(c)
     root=E.Element('Response')
     dest=root
     if action:
@@ -117,14 +134,47 @@ def topic(t):
         return 'location'
     return 'note'
 
+# An explicit request to keep a message private must never reach an optional
+# classifier, even if the sentence contains no familiar sensitive keywords.
+_HOLD = re.compile(
+    r"保密|私密|守秘密|當我冇講過|当我没说过这段|"
+    r"(?:别|不要|唔好|请勿|不用|拒绝)(?:再|给我|帮我|幫我)?(?:记|記|录|錄|存|保存|留底|留.{0,4}记[录錄]|传给|转[达達告发]|轉[達告發]|外[传傳]|告诉|告訴|說出去|说出去|講出去|讲出去)|"
+    r"(?:别|不要|唔好)(?:跟|同|让|讓|俾|畀)(?:店主|老板|老闆|老细|老細|店长|店長)|"
+    r"(?:这段|這段|刚才|頭先|剛才|前面).{0,16}(?:删[除掉]|刪[除走掉]|抹掉|擦掉)|"
+    r"\b(?:private message|off the record|confidential|between (?:us|you and me)|keep (?:this|it).{0,16}(?:private|secret)|"
+    r"(?:do not|don'?t|never) (?:record|log|save|tell|share|store|disclose|pass .{0,12}on|write down|inform|relay|forward|keep a record)|"
+    r"(?:delete|erase|retract) (?:what i|my (?:message|last|previous)|that part)|"
+    r"confidencial(?:idad)?|en secreto|entre nosotros|fuera de registro|sin registro|borr(?:alo|a eso|enlo)|"
+    r"no (?:(?:lo|la|le|se|se lo) )?(?:registres?|anotes?|grabes?|guardes?|apuntes?|comentes?|digas?|cuentes?|pases?|archive|reenvies?))\b"
+)
+def private_request(text):
+    s=unicodedata.normalize("NFKD",normalize(text))
+    return bool(_HOLD.search("".join(c for c in s if unicodedata.category(c)!="Mn")))
+
+def preference_ack(c,address):
+    if address:
+        return word(c,5)
+    return {
+        'zh-CN':'这次来电没显示号码，我没法把联系偏好保存到具体号码。不会从这条记录回拨。',
+        'yue-HK':'今次冇顯示號碼，唔能夠將聯絡意願記落指定號碼。我哋唔會用呢條記錄回電。',
+        'es-MX':'Su número está oculto. No podemos asociar esta preferencia a un número ni devolverle la llamada desde aquí.'
+    }.get(c['locale'],"Your number is hidden. I can’t link this preference to a number or call back from this record.")
+
+def correction(c):
+    return {
+        'zh-CN':'如果刚才的时间说错了，请说最后想约的日期和时间。没说错就可以挂了。',
+        'yue-HK':'如果頭先講錯時間，請講最後想約嘅日期同時間。冇改就可以收線。',
+        'es-MX':'Si necesita corregir la cita, diga la fecha y la hora que prefiere. Si no, puede colgar.'
+    }.get(c['locale'],"To make a correction, please say the final date and time. Otherwise you can hang up.")
+
 def protected(t):
-    return bool(re.search(
+    return private_request(t) or bool(re.search(
         r'验证码|驗證碼|一次性密[码碼]|密[码碼]|账户口令|银行卡|銀行卡|信用卡|证件号|身份[证證]|护照号|病[历歷]|'
         r'one[- ]time (?:code|pass)|verification code|(?:^|\D)\d{6}(?:$|\D)|\b(?:otp|pin|password|passcode|ssn)\b|'
         r'(?:credit|debit) card|código de verificación|contraseña|tarjeta de crédito|(?:\d[ \-]?){13,19}',normalize(t)))
 
 def redacted(c):
-    return {'zh-CN':'这段话可能含私密信息，我没有保存内容。请不要留密码或验证码。',
+    return {'zh-CN':'为保护隐私，我没有保存内容到店主的留言里。请不要留密码或验证码。',
             'yue-HK':'呢段說話可能有私人資料，冇保存內容。請唔好留低密碼或者驗證碼。',
             'es-MX':'No guardé el contenido por privacidad. No comparta contraseñas ni códigos.'
            }.get(c['locale'],"For your privacy, I didn't save the message. Please don't share passwords or codes.")
@@ -177,7 +227,7 @@ def prompt(c,index):
     return PICKUP['en' if loc.startswith('en-') else loc][index]
 
 def pickup(c,job):
-    _,lang,voice=VOICES[c['locale']]
+    _,lang,voice=voice_for(c)
     root=E.Element('Response')
     gather=E.SubElement(root,'Gather',input='dtmf',numDigits='1',timeout='7',
                          action=c['public_origin']+'/v1/choice/'+job,
@@ -187,7 +237,7 @@ def pickup(c,job):
     return E.tostring(root,encoding='unicode')
 
 def message(c,job,body):
-    stt,lang,voice=VOICES[c['locale']]
+    stt,lang,voice=voice_for(c)
     root=E.Element('Response')
     E.SubElement(root,'Say',language=lang,voice=voice).text=body
     E.SubElement(root,'Say',language=lang,voice=voice).text=prompt(c,1)

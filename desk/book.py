@@ -10,7 +10,7 @@ import threading
 import time
 from .settings import need, private, line, PHONE, Problem
 from .transport import transition, is_address
-from .speech import classify, preference, protected
+from .speech import classify, preference, protected, private_request
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS installation(key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -156,6 +156,7 @@ class Book:
                 return existing['id']
         if address:
             self.prefs(db,address)
+        hold=private_request(text)
         change=preference(text,opt,kind)
         if change:
             self.set_pref(db,address,change)
@@ -167,9 +168,16 @@ class Book:
             text='可能含有私密信息，未保存正文'
         category=category or classify(text)
         if existing:
-            old=existing['body']
-            merged=(old+'\n'+text if old and text else old or text)[:4000]
-            if existing['category'] in ('appointment','concern','preference') and category not in ('preference','concern'):
+            # A privacy withdrawal in the same call removes the preceding
+            # text from the owner view. It does not erase independent records.
+            old='' if hold else existing['body']
+            if old and existing['category']=='appointment' and text and not change:
+                # The transcription is a request, never a confirmed appointment.
+                tail='\n最后补充 · '+text
+                merged=old[:max(0,4000-len(tail))]+tail
+            else:
+                merged=(old+'\n'+text if old and text else old or text)[:4000]
+            if not hold and existing['category'] in ('appointment','concern','preference') and category not in ('preference','concern'):
                 category=existing['category']
             db.execute('''UPDATE journal SET body=?,category=?,modified=?,status=?,revision=revision+1,
                           closed=0,next_at=0 WHERE id=?''',(merged,category,now,state,existing['id']))

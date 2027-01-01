@@ -7,6 +7,7 @@ import stat
 from urllib.parse import urlsplit
 
 from .transport import is_address, valid_host
+from .speech import REGIONAL_VOICES
 
 ROOT = Path(__file__).resolve().parent.parent
 LANGUAGES = ('zh-CN','yue-HK','en-US','en-GB','es-MX')
@@ -58,10 +59,13 @@ def init(home):
 
 def validate(c):
     template = parse((ROOT/'example.json').read_bytes())
-    need(type(c) is dict and set(c)==set(template), "配置字段不全或有未知字段，请对照 example.json")
+    need(type(c) is dict and set(c)-{"voice"}==set(template), "配置字段不全或有未知字段，请对照 example.json")
     for k in ['smtp','twilio','model']:
         need(type(c[k]) is dict and set(c[k])==set(template[k]), "请核对通信和模型配置")
     need(line(c['name'],48) and c['locale'] in LANGUAGES, "请核对店名及语言")
+    if 'voice' in c:
+        need(type(c['voice']) is str and c['voice'] in REGIONAL_VOICES[c['locale']],
+             "音色与接听地区不匹配，请查看 SETUP.md")
     for k in ['hours','location']:
         need(c[k]=='' or line(c[k],160), "营业时间和地址请使用单行文字")
     on = c["enable"]

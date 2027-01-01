@@ -110,3 +110,34 @@ class Configuration(unittest.TestCase):
             self.assertEqual(x.find('.//Say').get('language'),voice_language)
             self.assertNotIn('Test',[n.tag for n in x.iter()])
             self.assertTrue(all(word(c,n) for n in range(8)))
+
+
+class VoiceSelection(unittest.TestCase):
+    def test_default_unchanged(self):
+        from desk.speech import voice_for
+        for locale,standard in VOICES.items():
+            self.assertEqual(voice_for(validate(dict(config(),locale=locale))),standard)
+
+    def test_no_cross_language_or_unknown_voice(self):
+        for value in ['Polly.Emma',None,{'lang':'en-US'},'Polly.Zhiyu/other','',5]:
+            with self.assertRaises(Problem):validate(dict(config(),locale='zh-CN',voice=value))
+
+    def test_fifteen_regional_choices(self):
+        from desk.speech import pickup,message,REGIONAL_VOICES
+        self.assertEqual(set(REGIONAL_VOICES),set(VOICES))
+        self.assertEqual(sum(len(x) for x in REGIONAL_VOICES.values()),15)
+        job='a'*32
+        for locale,voices in REGIONAL_VOICES.items():
+            self.assertEqual(len(set(voices)),3)
+            stt,spoken,standard=VOICES[locale]
+            self.assertEqual(voices[0],standard)
+            for voice in voices:
+                cfg=validate(dict(config(),locale=locale,voice=voice))
+                for doc in (xml(cfg,word(cfg,0),'https://voice.example.invalid/ask'),
+                            pickup(cfg,job),message(cfg,job,'test')):
+                    tree=fromstring(doc)
+                    say=tree.findall('.//Say')
+                    self.assertTrue(say)
+                    self.assertTrue(all(i.get('language')==spoken and i.get('voice')==voice for i in say))
+                    for gather in tree.findall('Gather'):
+                        if gather.get('input')=='speech':self.assertEqual(gather.get('language'),stt)

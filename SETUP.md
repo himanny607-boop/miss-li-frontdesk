@@ -77,6 +77,32 @@ desk.example.org {
 
 接听下一轮、外拨收听选择、语音回复和状态回执均由程序在 `/v1/` 下生成。不要填测试账号或关闭验签。若号码受 Messaging Service、Studio Flow、TwiML App、其他路由或回退地址管理，先梳理优先级。保留可恢复的原配置。独立核对语音转写和各地区语种能否使用。测试线路应有授权和明确的成本控制。
 
+<a id="voices"></a>
+## 选择接电话的声音
+
+原配置不用改。要换声音，在 `config.json` 顶层给 `locale` 配一个同地区的 `voice`。这项可省略。不同语言的音色不能混用。
+
+| 地区 | 默认 | 选项二 | 选项三 |
+| --- | --- | --- | --- |
+| `zh-CN` | `Polly.Zhiyu` | `Polly.Zhiyu-Neural` | `Google.cmn-CN-Wavenet-B` |
+| `yue-HK` | `Google.yue-HK-Standard-C` | `Google.yue-HK-Standard-A` | `Google.yue-HK-Standard-B` |
+| `en-US` | `Polly.Joanna` | `Polly.Ruth-Neural` | `Google.en-US-Neural2-D` |
+| `en-GB` | `Polly.Emma` | `Polly.Emma-Neural` | `Polly.Brian-Neural` |
+| `es-MX` | `Polly.Mia` | `Polly.Mia-Neural` | `Polly.Andres-Neural` |
+
+下面两行用于说明字段关系。保留其余配置。接听、外拨提示及按键后的留言都用同一个选项。
+
+```json
+{
+  "locale": "zh-CN",
+  "voice": "Polly.Zhiyu-Neural"
+}
+```
+
+先核对 [Twilio 语音表](https://www.twilio.com/docs/voice/twiml/say/text-speech) 与实际费用。部分声音另收费。运行 `python3 -IB start.py --check` 只核对选项，没有试听、打电话或验证账户权限。正式接待前，分别听日期、数字、重音与改口。回到旧版时先移除新增的 `voice` 字段，旧版会拒绝不认识的字段。停用时照 [停用与恢复](SECURITY.md) 核对未完成的发送和最新拒联。
+
+For a different voice, set the optional top-level `voice` field for your store's `locale`. Use the matching row above. Omit the field to keep the original default. Check local availability and pricing before switching. The older preview requires removing this optional field before restart.
+
 ## 可选模型
 
 启用前先核实顾客告知、数据处理范围、所在地区和供应商隐私要求。接听本身仍由电话服务商处理音频和转写。设置 `model.name`、`model.url` 和（如需要）`model.key`，再开启 `model.share_text`。端点须兼容 Chat Completions，使用 HTTPS 或本机回环 HTTP，例如 `http://127.0.0.1:11434/v1/chat/completions`。不要在 URL 里放密钥。

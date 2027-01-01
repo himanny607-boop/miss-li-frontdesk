@@ -94,3 +94,64 @@ class Loopback(Case):
             self.assertEqual(self.hook_http('/v1/receipt/'+r['id'],data),(204,b''))
         self.assertEqual(len(self.fake.sent),1)
         self.assertEqual(self.one()['status'],'delivered')
+
+    def test_message_stop_during_call_correction(self):
+        person=dict(To=OWNER,From=CUSTOMER,Direction='inbound',CallSid=CALL)
+        self.assertEqual(self.hook_http('/v1/voice',person)[0],200)
+        path='/v1/hear/'+CALL+'/'
+        code,answer=self.hook_http(path+'1',dict(person,SpeechResult='想预约周二'))
+        self.assertEqual(code,200)
+        self.assertEqual(ElementTree.fromstring(answer).find('Gather').get('action'),LINK+path+'2')
+        for _ in range(2):
+            self.assertEqual(self.hook_http('/v1/sms',dict(To=OWNER,From=CUSTOMER,MessageSid=SMS,Body='STOP')),(200,b'<Response />'))
+            self.assertEqual(self.hook_http(path+'2',dict(person,SpeechResult='说错了，改到周三'))[0],200)
+        code,data=self.post('snapshot',{})
+        self.assertEqual(code,200)
+        records=json.loads(data)['rows']
+        self.assertEqual(len(records),2)
+        self.assertTrue(all(row['no_sms'] for row in records))
+        voice,=[row for row in records if row['channel']=='voice']
+        self.assertIn('周三',voice['body'])
+        self.assertIn('尚未确认',voice['step'])
+        self.assertEqual(self.fake.sent,[])
+
+    def test_outbound_voice_simulated_leg_and_reply(self):
+        code,data=self.post('draft',dict(id='b'*32,channel='voice',address=CUSTOMER,body='本周营业时间已更新'))
+        self.assertEqual(code,200)
+        row=json.loads(data)
+        request=dict(id=row['id'],revision=row['revision'],address=CUSTOMER,consent=True,confirmed=True,live=True)
+        self.assertEqual(self.post('confirm',request)[0],200)
+        self.assertEqual(self.post('confirm',request)[0],409)
+        call=dict(To=CUSTOMER,From=OWNER,CallSid='CA'+row['id'],Direction='outbound-api')
+        receipt='/v1/receipt/'+row['id']
+        for st in ['ringing','in-progress']:
+            self.assertEqual(self.hook_http(receipt,dict(call,CallStatus=st)),(204,b''))
+            self.assertFalse(self.one()['closed'])
+        code,reply=self.hook_http('/v1/choice/'+row['id'],dict(call,Digits='1'))
+        self.assertEqual(code,200)
+        self.assertIn('营业时间已更新',reply.decode())
+        for _ in range(2):
+            self.assertEqual(self.hook_http('/v1/reply/'+row['id'],dict(call,SpeechResult='不要再打电话'))[0],200)
+            self.assertEqual(self.hook_http(receipt,dict(call,CallStatus='completed')),(204,b''))
+        record=json.loads(self.post('snapshot',{})[1])['rows'][0]
+        self.assertEqual(record['reply_kind'],'preference')
+        self.assertTrue(record['no_voice'])
+        self.assertFalse(record['closed'])
+        self.assertEqual(len(self.fake.sent),1)
+
+    def test_single_mail_submission_and_uncertain_result(self):
+        from unittest.mock import Mock
+        self.d.mail=Mock()
+        self.d.mail.return_value.send_message.side_effect=TimeoutError
+        code,data=self.post('draft',dict(id='c'*32,channel='email',address='owner@example.invalid',
+                                         body='Just checking our hours.',subject='Question'))
+        self.assertEqual(code,200)
+        request=dict(json.loads(data),consent=True,confirmed=True,live=True)
+        self.assertEqual(self.post('confirm',request)[0],200)
+        self.assertEqual(self.post('confirm',request)[0],409)
+        row=self.one()
+        self.assertEqual(row['status'],'unknown')
+        self.assertFalse(row['closed'])
+        self.assertIn('切勿重发',row['step'])
+        self.d.mail.return_value.send_message.assert_called_once()
+        self.assertEqual(self.fake.sent,[])

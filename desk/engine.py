@@ -3,6 +3,7 @@ import base64
 import hashlib
 import hmac
 import re
+import threading
 import xml.etree.ElementTree as ET
 from urllib.parse import parse_qsl
 
@@ -58,6 +59,8 @@ class Desk:
         self.twilio=twilio
         self.mail=mail
         self.model=model_client
+        self._turns=threading.Condition()
+        self._pending=set()
         if live and twilio is None and set(config['enable']) & {'send_sms','place_calls'}:
             self.twilio=Client(config)
 
@@ -109,6 +112,12 @@ class Desk:
                 permitted=(self.book.permitted(opt,'voice') and row['prefs']==opt['revision'] and
                            not row['closed'] and 0<=now-row['attempted']<900 and
                            row['status'] not in ('completed','busy','failed','no-answer','canceled','review'))
+                if prev and digit=='9' and prev['choice']!='stop':
+                    self.book.set_pref(db,row['address'],'voice')
+                    db.execute("UPDATE conversations SET choice='stop' WHERE job=?",(job,))
+                    db.execute("""UPDATE journal SET modified=?,revision=revision+1,closed=0,next_at=0
+                                WHERE id=?""",(now,job))
+                    return speech.xml(self.c,speech.word(self.c,5))
                 if prev:
                     if prev['choice']=='listen' and digit=='1' and permitted and not prev['reply_at']:
                         return speech.message(self.c,job,row['body'])
@@ -128,16 +137,20 @@ class Desk:
                 db.execute('INSERT INTO conversations (job,choice) VALUES(?,?)',(job,choice))
             else:
                 need(prev and prev['choice']=='listen' and row['provider']==sid,"未选择收听")
-                if prev['reply_at']:
-                    return HANG
                 text=voice_form(f.get('SpeechResult',''))
                 pref=speech.preference(text,channel='voice')
+                hold=speech.private_request(text)
+                if prev['reply_at']:
+                    if pref:
+                        self.book.set_pref(db,row['address'],pref)
+                    if prev['reply_kind']=='preference' or not (pref or hold and prev['reply_kind']!='protected'):
+                        return HANG
                 if pref:
                     self.book.set_pref(db,row['address'],pref)
                     kind='preference'
                     text='对方更新了联系偏好，请核对'
                     answer=speech.xml(self.c,speech.word(self.c,5))
-                elif not text or not safe_confidence(f.get('Confidence')):
+                elif not text or not safe_confidence(f.get('Confidence')) and not hold:
                     kind='unclear' if text else 'empty'
                     text='回复没听清，请核对' if text else ''
                     answer=HANG
@@ -169,59 +182,112 @@ class Desk:
         else:
             need('MessageSid' not in f and f.get('Direction','inbound')=='inbound',"非来电")
         key=path+':'+provider
-        c=self.c
-        with self.book.tx() as db:
-            hit=db.execute('SELECT answer FROM replies WHERE event=?',(key,)).fetchone()
-            if hit:
-                row=db.execute('SELECT address FROM journal WHERE provider=?',(provider,)).fetchone()
-                need(row and row[0]==who,"会话来源不符")
-                return hit[0]
-            if is_sms:
-                note=f.get('Body','').strip()
-                if not note:
-                    note='收到一条无文字消息，附件未下载'
-                self.book.inbound(db,'sms',provider,who,note[:4000],opt=f.get('OptOutType',''))
-                answer=EMPTY
-            elif path=='/v1/voice':
-                self.book.inbound(db,'voice',provider,who,'',state='started')
-                answer=speech.xml(c,speech.word(c,0),self.action(provider,1))
-            else:
-                turn=int(path[-1])
-                need(path==f'/v1/hear/{provider}/{turn}',"通话标识不符")
-                prev=('/v1/voice' if turn==1 else f'/v1/hear/{provider}/{turn-1}')+':'+provider
-                cached=db.execute('SELECT answer FROM replies WHERE event=?',(prev,)).fetchone()
-                need(cached and self.action(provider,turn) in cached[0],"上一轮已结束或不匹配")
-                heard=voice_form(f.get('SpeechResult',''))
-                if not safe_confidence(f.get('Confidence')) and not speech.preference(heard,channel='voice'):
-                    heard=''
-                if not heard and turn==1:
-                    answer=speech.xml(c,speech.word(c,1),self.action(provider,2))
-                elif not heard:
-                    prior=db.execute('SELECT * FROM journal WHERE provider=?',(provider,)).fetchone()
-                    need(prior and prior['address']==who,"通话归属不符")
-                    if prior['body']:
-                        answer=HANG
-                    else:
-                        self.book.inbound(db,'voice',provider,who,'',category='missed',state='missed')
-                        answer=speech.xml(c,speech.word(c,2))
+        if is_sms or path=='/v1/voice':
+            with self.book.tx() as db:
+                hit=self._replay(db,key,provider,who,f,is_sms)
+                if hit is not None:
+                    return hit
+                if is_sms:
+                    note=f.get('Body','').strip() or '收到一条无文字消息，附件未下载'
+                    self.book.inbound(db,'sms',provider,who,note[:4000],opt=f.get('OptOutType',''))
+                    answer=EMPTY
                 else:
-                    stop=speech.preference(heard,channel='voice')
-                    sensitive=speech.protected(heard)
-                    topic=speech.topic(heard) if not (stop or sensitive) else 'note'
-                    if topic=='note' and not (stop or sensitive) and self.live and self.c['model']['share_text']:
-                        topic=speech.ask_model(c,heard,self.model)
-                    info=c.get(topic) if topic in ('hours','location') else None
-                    self.book.inbound(db,'voice',provider,who,heard,category='info' if info else None)
-                    if sensitive and not stop:
-                        answer=speech.xml(c,speech.redacted(c))
-                    elif info:
-                        tail=' '+speech.word(c,7) if turn<3 else ''
-                        answer=speech.xml(c,info+tail,self.action(provider,turn+1) if tail else None)
-                    else:
-                        n=5 if stop else 3 if speech.classify(heard)=='appointment' else 4
-                        answer=speech.xml(c,speech.word(c,n))
-            db.execute("INSERT INTO replies VALUES(?,?,?)",(key,answer,self.book.now()))
-            return answer
+                    self.book.inbound(db,'voice',provider,who,'',state='started')
+                    answer=speech.xml(self.c,speech.word(self.c,0),self.action(provider,1))
+                return self._save_reply(db,key,answer)
+        # One active listener per store. Only retries of this particular
+        # call wait for its classifier. SMS and other calls keep moving.
+        with self._turns:
+            self._turns.wait_for(lambda: provider not in self._pending)
+            self._pending.add(provider)
+        try:
+            return self._hear(path,key,f,provider,who)
+        finally:
+            with self._turns:
+                self._pending.remove(provider)
+                self._turns.notify_all()
+
+    def _save_reply(self,db,key,answer):
+        db.execute("INSERT INTO replies VALUES(?,?,?)",(key,answer,self.book.now()))
+        return answer
+
+    def _replay(self,db,key,provider,who,f,is_sms):
+        hit=db.execute('SELECT answer FROM replies WHERE event=?',(key,)).fetchone()
+        if not hit:
+            return None
+        row=db.execute("SELECT * FROM journal WHERE provider=? AND direction='in'",(provider,)).fetchone()
+        need(row and row['address']==who,"会话来源不符")
+        # Ignore new free text on a repeated ID. A later privacy or STOP
+        # flag can only narrow, never expand, permission.
+        kind='sms' if is_sms else 'voice'
+        text=f.get('Body' if is_sms else 'SpeechResult','')
+        pref=speech.preference(text,f.get('OptOutType','') if is_sms else '',kind)
+        hold=speech.private_request(text)
+        stop=pref in ('all','sms','voice')
+        if stop:
+            self.book.set_pref(db,who,pref)
+        if stop or hold:
+            category='preference' if stop or row['category']=='preference' else 'protected'
+            if category!=row['category']:
+                summary='请按最新联系偏好处理' if category=='preference' else '对方要求保密，留言内容已隐藏'
+                db.execute("""UPDATE journal SET category=?,body=?,closed=0,next_at=0,modified=?,
+                              revision=revision+1 WHERE id=?""",(category,summary,self.book.now(),row['id']))
+            if not is_sms:
+                answer=speech.xml(self.c,speech.preference_ack(self.c,who) if stop else speech.redacted(self.c))
+                if answer!=hit[0]:
+                    db.execute("UPDATE replies SET answer=? WHERE event=?",(answer,key))
+                return answer
+        return hit[0]
+
+    def _hear(self,path,key,f,provider,who):
+        c=self.c
+        turn=int(path[-1])
+        need(path==f'/v1/hear/{provider}/{turn}',"通话标识不符")
+        prev=('/v1/voice' if turn==1 else f'/v1/hear/{provider}/{turn-1}')+':'+provider
+        with self.book.tx() as db:
+            hit=self._replay(db,key,provider,who,f,False)
+            if hit is not None:
+                return hit
+            cached=db.execute('SELECT answer FROM replies WHERE event=?',(prev,)).fetchone()
+            prior=db.execute("SELECT * FROM journal WHERE provider=? AND direction='in' AND channel='voice'",(provider,)).fetchone()
+            need(prior and prior['address']==who,"通话归属不符")
+            heard=voice_form(f.get('SpeechResult',''))
+            stop=speech.preference(heard,channel='voice')
+            sensitive=speech.protected(heard)
+            if cached and prior['category'] in ('protected','preference') and not stop:
+                return self._save_reply(db,key,HANG)
+            need(cached and self.action(provider,turn) in cached[0],"上一轮已结束或不匹配")
+            if not safe_confidence(f.get('Confidence')) and not (stop or speech.private_request(heard)):
+                heard=''
+            if not heard:
+                if turn==1:
+                    answer=speech.xml(c,speech.word(c,1),self.action(provider,2))
+                elif prior['body']:
+                    answer=HANG
+                else:
+                    self.book.inbound(db,'voice',provider,who,'',category='missed',state='missed')
+                    answer=speech.xml(c,speech.word(c,2))
+                return self._save_reply(db,key,answer)
+        correcting=prior['category']=='appointment'
+        topic=speech.topic(heard) if not (stop or sensitive or correcting) else 'note'
+        if topic=='note' and not (stop or sensitive or correcting) and self.live and c['model']['share_text']:
+            topic=speech.ask_model(c,heard,self.model)
+        info=c.get(topic) if topic in ('hours','location') else None
+        with self.book.tx() as db:
+            self.book.inbound(db,'voice',provider,who,heard,category='info' if info else None)
+            if sensitive and not stop:
+                answer=speech.xml(c,speech.redacted(c))
+            elif info:
+                tail=' '+speech.word(c,7) if turn<3 else ''
+                answer=speech.xml(c,info+tail,self.action(provider,turn+1) if tail else None)
+            elif stop:
+                answer=speech.xml(c,speech.preference_ack(c,who))
+            elif correcting or speech.classify(heard)=='appointment':
+                tail=' '+speech.correction(c) if turn<3 and not correcting else ''
+                answer=speech.xml(c,speech.word(c,3)+tail,self.action(provider,turn+1) if tail else None)
+            else:
+                answer=speech.xml(c,speech.word(c,4))
+            return self._save_reply(db,key,answer)
 
     def action(self,sid,n):
         return self.c['public_origin']+f'/v1/hear/{sid}/{n}'
@@ -294,9 +360,14 @@ class Desk:
         sid=('CA' if kind=='voice' else 'SM')+seed
         f={'From':'+12025550142'}
         if kind=='voice':
+            correction=clean(data['correction'],360) if 'correction' in data else None
+            need(not correction or (speech.classify(text)=='appointment' and not speech.protected(text)
+                 and not speech.preference(text,channel='voice')),"请先给出普通预约需求")
             f.update(CallSid=sid,Direction='inbound')
             self.receive('/v1/voice',f)
             result=self.receive('/v1/hear/'+sid+'/1',dict(f,SpeechResult=text))
+            if correction:
+                result=self.receive('/v1/hear/'+sid+'/2',dict(f,SpeechResult=correction))
             feedback=ET.fromstring(result).findtext('.//Say')
         else:
             self.receive('/v1/sms',dict(f,Body=text,MessageSid=sid))
