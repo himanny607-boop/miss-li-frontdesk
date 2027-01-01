@@ -40,6 +40,10 @@ def voice_form(body):
     if not body:
         return ''
     if not body.isprintable() or len(body)>2000:
+        # Even a malformed transcript can withdraw permission. The intake
+        # paths replace such text with a fixed notice and never classify it.
+        if speech.preference(body,channel='voice') or speech.private_request(body):
+            return body
         return ''
     return body.strip()
 
@@ -81,9 +85,9 @@ class Desk:
         kind='sms' if sms else 'voice'
         provider=f['MessageSid' if sms else 'CallSid']
         item=f.get('MessageStatus' if sms else 'CallStatus')
+        # Pausing new submissions must not discard a signed result for an existing attempt.
         need(_is_sid('sms' if sms else 'call',provider) and isinstance(item,str) and
-             f.get('From')==self.c['twilio']['number'] and address_ok(f.get('To'),kind)
-             and allowed(self.c,'send_sms' if sms else 'place_calls'),"回执归属不符")
+             f.get('From')==self.c['twilio']['number'] and address_ok(f.get('To'),kind),"回执归属不符")
         states=({'accepted','queued','sending','sent','delivered','undelivered','failed','canceled'} if sms
                 else {'queued','initiated','ringing','in-progress','answered','completed','busy','failed','no-answer','canceled'})
         need(item in states,"回执状态无法核实")
@@ -95,7 +99,8 @@ class Desk:
         """
         job=path.rsplit('/',1)[1]
         sid=f.get('CallSid')
-        need(allowed(self.c,'place_calls') and _is_sid('call',sid) and 'MessageSid' not in f
+        enabled=allowed(self.c,'place_calls')
+        need(_is_sid('call',sid) and 'MessageSid' not in f
              and f.get('From')==self.c['twilio']['number'] and f.get('Direction')=='outbound-api',
              "非本店外拨")
         now=self.book.now()
@@ -109,7 +114,13 @@ class Desk:
             prev=db.execute('SELECT * FROM conversations WHERE job=?',(job,)).fetchone()
             if path.startswith('/v1/choice/'):
                 digit=f.get('Digits','')
+                if not enabled and digit!='9':
+                    return HANG
+                if digit in ('1','9') and row['status'] in ('busy','no-answer'):
+                    db.execute("""UPDATE journal SET status='review',closed=0,next_at=0,
+                                modified=?,revision=revision+1 WHERE id=?""",(now,job))
                 permitted=(self.book.permitted(opt,'voice') and row['prefs']==opt['revision'] and
+                           not (self.live and speech.protected(row['body'])) and
                            not row['closed'] and 0<=now-row['attempted']<900 and
                            row['status'] not in ('completed','busy','failed','no-answer','canceled','review'))
                 if prev and digit=='9' and prev['choice']!='stop':
@@ -117,11 +128,11 @@ class Desk:
                     db.execute("UPDATE conversations SET choice='stop' WHERE job=?",(job,))
                     db.execute("""UPDATE journal SET modified=?,revision=revision+1,closed=0,next_at=0
                                 WHERE id=?""",(now,job))
-                    return speech.xml(self.c,speech.word(self.c,5))
+                    return speech.xml(self.c,speech.word(self.c,5)) if enabled else HANG
                 if prev:
                     if prev['choice']=='listen' and digit=='1' and permitted and not prev['reply_at']:
                         return speech.message(self.c,job,row['body'])
-                    if prev['choice']=='stop' and digit=='9':
+                    if enabled and prev['choice']=='stop' and digit=='9':
                         return speech.xml(self.c,speech.word(self.c,5))
                     return HANG
                 if digit=='9':
@@ -136,10 +147,12 @@ class Desk:
                     answer=HANG
                 db.execute('INSERT INTO conversations (job,choice) VALUES(?,?)',(job,choice))
             else:
-                need(prev and prev['choice']=='listen' and row['provider']==sid,"未选择收听")
+                need(prev and (prev['choice']=='listen' or prev['reply_at']) and row['provider']==sid,"未选择收听")
                 text=voice_form(f.get('SpeechResult',''))
                 pref=speech.preference(text,channel='voice')
                 hold=speech.private_request(text)
+                if not enabled and not (pref or hold):
+                    return HANG
                 if prev['reply_at']:
                     if pref:
                         self.book.set_pref(db,row['address'],pref)
@@ -165,7 +178,7 @@ class Desk:
                            (text,kind,now,job))
             db.execute("""UPDATE journal SET provider=?,modified=?,revision=revision+1,closed=0,next_at=0
                         WHERE id=?""",(sid,now,job))
-            return answer
+            return answer if enabled else HANG
 
     def receive(self,path,f):
         is_sms=path=='/v1/sms'
@@ -189,7 +202,7 @@ class Desk:
                     return hit
                 if is_sms:
                     note=f.get('Body','').strip() or '收到一条无文字消息，附件未下载'
-                    self.book.inbound(db,'sms',provider,who,note[:4000],opt=f.get('OptOutType',''))
+                    self.book.inbound(db,'sms',provider,who,note,opt=f.get('OptOutType',''))
                     answer=EMPTY
                 else:
                     self.book.inbound(db,'voice',provider,who,'',state='started')
@@ -224,19 +237,22 @@ class Desk:
         pref=speech.preference(text,f.get('OptOutType','') if is_sms else '',kind)
         hold=speech.private_request(text)
         stop=pref in ('all','sms','voice')
-        if stop:
-            self.book.set_pref(db,who,pref)
+        changed=stop and self.book.set_pref(db,who,pref)
         if stop or hold:
             category='preference' if stop or row['category']=='preference' else 'protected'
-            if category!=row['category']:
+            if changed or category!=row['category'] or hold and '\n' in row['body']:
                 summary='请按最新联系偏好处理' if category=='preference' else '对方要求保密，留言内容已隐藏'
                 db.execute("""UPDATE journal SET category=?,body=?,closed=0,next_at=0,modified=?,
                               revision=revision+1 WHERE id=?""",(category,summary,self.book.now(),row['id']))
             if not is_sms:
                 answer=speech.xml(self.c,speech.preference_ack(self.c,who) if stop else speech.redacted(self.c))
-                if answer!=hit[0]:
+                # Preserve proof that the next turn was already offered.
+                # Its old prompt is suppressed below on ordinary retries.
+                if answer!=hit[0] and '<Gather' not in hit[0]:
                     db.execute("UPDATE replies SET answer=? WHERE event=?",(answer,key))
                 return answer
+        if not is_sms and row['category'] in ('preference','protected') and '<Gather' in hit[0]:
+            return HANG
         return hit[0]
 
     def _hear(self,path,key,f,provider,who):

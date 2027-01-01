@@ -26,4 +26,6 @@ Choose **来电与短信演练** to practice a call or text. Use **试试周二�
 - The optional Chat Completions classifier is off by default. It can only select an intent. It cannot execute actions or write its own spoken answers.
 - The verification suite uses fictional accounts and loopback. Test on your own authorized endpoints before routing real traffic. Results depend on the provider, account approvals, service coverage and local law.
 
+Pausing new calls does not erase an opt-out on a call already placed. Keep a phone or SMS channel and the original webhook URL active while pending calls finish. Email-only mode starts no callback listener. Reconcile missed requests, opt-outs and pending receipts with your provider before resuming contact.
+
 [Deployment guide](SETUP.md#english-quick-setup) · [Data and security](SECURITY.md) · [Chinese guide](README.md)

@@ -188,6 +188,7 @@ class Book:
         value=int(change!='resume_sms')
         if p[col]!=value:
             db.execute('UPDATE contacts SET '+col+'=?,revision=revision+1 WHERE address=?',(value,address))
+            return True
 
     @staticmethod
     def permitted(p,kind):
@@ -214,6 +215,7 @@ class Book:
         elif protected(text):
             category='protected'
             text='可能含有私密信息，未保存正文'
+        text=text[:4000]
         category=category or classify(text)
         if existing:
             # A privacy withdrawal in the same call removes the preceding
@@ -311,6 +313,8 @@ class Book:
                  and data.get('address')==row['address'] and data.get('live') is self.live,"请核实收件人、许可和费用")
             need(0<=now-row['created']<900,"草稿已超过 15 分钟，请重新核对")
             need(allowed(self.config,CHANNELS[row['channel']]),"通道已暂停")
+            if self.live and row['channel']=='voice':
+                need(not protected(row['body']),"请重新核对电话内容中的私密信息")
             p=self.prefs(db,row['address'])
             need(p['revision']==row['prefs'] and self.permitted(p,row['channel']),"联系偏好已变化，请勿沿用旧草稿")
             count=db.execute("SELECT count(*) FROM journal WHERE attempted>=?",(now//86400*86400,)).fetchone()[0]
@@ -331,6 +335,12 @@ class Book:
                 need(not db.execute('SELECT 1 FROM journal WHERE provider=? AND id<>?',(provider,k)).fetchone(),"重复编号")
             old=row["status"]
             state=transition(row['channel'],old,incoming)
+            # A signed answer or a keypress contradicts "busy"/"no-answer".
+            # Keep the transport ordering rules, but flag the job for owner review.
+            if receipt and kind=='voice' and {old,incoming} & {'busy','no-answer'}:
+                if {old,incoming} & {'answered','in-progress'} or db.execute(
+                        "SELECT 1 FROM conversations WHERE job=? AND choice IN ('listen','stop')",(k,)).fetchone():
+                    state='review'
             if incoming=='rehearsed' and not self.live and not receipt:
                 state='rehearsed'
             if old=='submitting' and state==old:
@@ -370,7 +380,7 @@ class Book:
                             no_contact=bool(row['no_contact']))
                 if row['choice']:
                     view.update(choice=row['choice'],reply=row['reply'],reply_kind=row['reply_kind'])
-                    if row['reply'] and not row['closed']:
+                    if row['reply'] and not row['closed'] and row['status']!='review':
                         view['step']='对方有新回复，请先核对，再决定下一步'
                 rows.append(view)
             count=db.execute("SELECT COUNT(*) FROM journal WHERE closed=0 AND next_at<=?",(now,)).fetchone()[0]

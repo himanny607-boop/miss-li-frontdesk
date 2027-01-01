@@ -185,3 +185,53 @@ class Loopback(Case):
             with Local(port,self.d,owner=False) as reopened:
                 self.assertEqual(reopened.server_port,port)
             self.assertEqual(self.send_http(self.owner,'/')[0],200)
+
+    def test_paused_call_late_stop_http(self):
+        row=self.draft('voice',body='营业时间有变化')
+        self.send(row)
+        self.c['enable'].remove('place_calls')
+        leg=dict(To=CUSTOMER,From=OWNER,CallSid='CA'+row['id'],Direction='outbound-api')
+        path='/v1/choice/'+row['id']
+        self.assertEqual(self.hook_http(path,dict(leg,Digits='9'),**{'X-Twilio-Signature':'invalid'})[0],403)
+        self.assertFalse(self.one()['no_voice'])
+        for digit in ['1','9','9','1']:
+            status,data=self.hook_http(path,dict(leg,Digits=digit))
+            self.assertEqual(status,200)
+            self.assertEqual([el.tag for el in ElementTree.fromstring(data)],['Hangup'])
+        for _ in range(2):
+            self.assertEqual(self.hook_http('/v1/receipt/'+row['id'],dict(leg,CallStatus='completed')),(204,b''))
+        self.c['enable'].append('place_calls')
+        data=json.loads(self.post('snapshot',{})[1])
+        self.assertTrue(data['rows'][0]['no_voice'])
+        self.assertEqual(data['rows'][0]['status'],'completed')
+        self.assertFalse(data['rows'][0]['closed'])
+        self.assertEqual(len(self.fake.sent),1)
+
+    def test_sms_retry_changes_scope_never_resubscribes(self):
+        msg=dict(To=OWNER,From=CUSTOMER,MessageSid=SMS)
+        for body in ['START','你们发太多短信了，别再发了，拉黑了。','START']:
+            self.assertEqual(self.hook_http('/v1/sms',dict(msg,Body=body)),(200,b'<Response />'))
+        row=self.one()
+        self.assertTrue(row['no_sms'])
+        self.assertFalse(row['no_voice'] or row['no_contact'])
+        self.assertEqual(self.hook_http('/v1/sms',dict(msg,Body='短信太多别发了。也别给我打电话。'))[0],200)
+        self.assertTrue(self.one()['no_contact'] or self.one()['no_voice'])
+        self.assertEqual(self.fake.sent,[])
+
+    def test_private_correction_keeps_late_stop(self):
+        msg=dict(To=OWNER,From=CUSTOMER,Direction='inbound',CallSid=CALL)
+        self.assertEqual(self.hook_http('/v1/voice',msg)[0],200)
+        path='/v1/hear/'+CALL+'/'
+        def say(turn,text):
+            code,data=self.hook_http(path+str(turn),dict(msg,SpeechResult=text))
+            self.assertEqual(code,200)
+            return ElementTree.fromstring(data)
+        self.assertIsNotNone(say(1,'想预约彩虹树').find('Gather'))
+        self.assertIn('彩虹树',self.one()['body'])
+        self.assertIsNone(say(1,'刚才的话请保密').find('Gather'))
+        self.assertIsNone(say(1,'想预约彩虹树').find('Gather'))
+        say(2,'请不要再联系我')
+        row=json.loads(self.post('snapshot',{})[1])['rows'][0]
+        self.assertTrue(row['no_contact'])
+        self.assertNotIn('彩虹树',str(row))
+        self.assertEqual(self.fake.sent,[])
