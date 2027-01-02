@@ -30,6 +30,7 @@ def main(argv=None):
     parser=argparse.ArgumentParser(description='李秘书 · 通信前台')
     modes=parser.add_mutually_exclusive_group()
     modes.add_argument('--init',action='store_true',help='创建空白配置，已有配置不覆盖')
+    modes.add_argument('--my-ai',action='store_true',help='在终端设置或移除本店自己的文字模型，不连接服务商')
     modes.add_argument('--check',action='store_true',help='离线检查正式配置，不访问服务商')
     modes.add_argument('--test',action='store_true',help='用虚构账户和临时目录运行验收')
     modes.add_argument('--test-http',action='store_true',help='只用本机回环和虚构账户验收两个端口')
@@ -47,6 +48,22 @@ def main(argv=None):
     if args.init:
         settings.init(home)
         print('已写入空白配置。未连接任何服务。',home/'config.json')
+        return 0
+    if args.my_ai:
+        from desk.configure_ai import configure
+        try:
+            with single(home,True):
+                if not (home/'config.json').exists():
+                    if input('还没有本店配置。输入 1 新建空白模板，其他输入退出: ').strip()!='1':
+                        print('未创建配置。')
+                        return 0
+                    settings.init(home)
+                    print('已创建空白模板。所有真实通道都保持关闭。')
+                changed=configure(home)
+        except (KeyboardInterrupt,EOFError):
+            changed=False
+        if not changed:
+            print("未更改文字模型。")
         return 0
     c=settings.get(home,args.live or args.check)
     needs_hooks=args.live or args.check
@@ -69,6 +86,8 @@ def main(argv=None):
         print("未启动真实通道，未连接服务商。尚未实测端口占用、账户、费用、来电、送达或声音。")
         return 0
     with single(home,args.live),contextlib.ExitStack() as stack:
+        if args.live:
+            settings.need(settings.get(home,True)==c, '本店配置刚有变化，请核实后重新启动。')
         # Reserve both sockets before adding any new account to the store.
         hooks=listen(stack,args.hooks,False) if needs_hooks else None
         owner=listen(stack,args.port,True)

@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import re
 import stat
-from urllib.parse import urlsplit
+from .own_ai import target
 
 from .transport import is_address, valid_host
 from .speech import REGIONAL_VOICES
@@ -98,12 +98,7 @@ def validate(c):
         need('receive_calls' in on and line(m['name'],120) and line(m['url'],512)
              and (m['key']=='' or line(m['key'],512) and m['key'].isascii()),"请核对来电文本模型配置")
         try:
-            p=urlsplit(m['url'])
-            need(not p.username and not p.password and not p.query and not p.fragment
-                 and p.path.endswith('/chat/completions') and p.hostname and
-                 (p.scheme=='https' and valid_host(p.hostname)
-                  or p.scheme=='http' and p.hostname in ('127.0.0.1','::1','localhost'))
-                 and (p.port is None or p.port > 0), "模型需用 HTTPS 或本机回环地址")
+            target(m['url'])
         except ValueError as err:
             raise Problem("模型地址无效") from err
     return c

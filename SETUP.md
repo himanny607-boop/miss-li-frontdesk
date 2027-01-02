@@ -121,11 +121,48 @@ desk.example.org {
 
 For a different voice, set the optional top-level `voice` field for your store's `locale`. Use the matching row above. Omit the field to keep the original default. Check local availability and pricing before switching. The older preview requires removing this optional field before restart.
 
-## 可选模型
+## 我的 AI
 
-启用前先核实顾客告知、数据处理范围、所在地区和供应商隐私要求。接听本身仍由电话服务商处理音频和转写。设置 `model.name`、`model.url` 和（如需要）`model.key`，再开启 `model.share_text`。端点须兼容 Chat Completions，使用 HTTPS 或本机回环 HTTP，例如 `http://127.0.0.1:11434/v1/chat/completions`。不要在 URL 里放密钥。
+自带模型是可选项。模型关闭时，仍可使用本地问答、收件和跟进。电话服务商继续处理音频、听写与合成。API 的权限和费用请单独确认。比如 [OpenAI 的 API 与聊天订阅分开计费](https://help.openai.com/en/articles/8156019)。
 
-来电中本地规则无法处理的普通留言最多取前 360 个字符发给该端点。程序不会附上来电号码、整本记录或账户配置。正文可能自含个人资料，简单筛选无法完全脱敏。只接受营业时间、地址两种意图，由程序读店主配置。超时或输出意外时保留留言。模型没有付款、改期、发信和拨号权限。
+### 1. 在自己的电脑上设置
+
+先停止本店的正式进程。单店且使用默认目录时，Mac 双击 `MyAI.command`，Windows 双击 `MyAI.cmd`。若系统没有显示扩展名，请先核对文件名。也可从终端运行以下命令。
+
+```sh
+python3 -IB start.py --my-ai
+```
+
+多门店须用命令行，在每条命令末尾加同一个 `--home "本店的私有目录"`。双击入口只处理默认目录。如果没有配置，可选择创建一份空白模板。店名、号码和开关仍要按上文另设。
+
+选择 1，输入单一完整地址与模型标识。核实地址可信、模型属于自己的账户，确认后再按提示输入密钥。输入会隐藏。地址中不能放密钥、查询参数和登录信息。不要在聊天里发密钥。密钥保存在本机的私有配置，必须妥善保护。换地址时要重新输入，程序不会复制旧密钥。
+
+| 接口 | 完整地址示例 | 凭据 |
+| --- | --- | --- |
+| 本地 Chat Completions | `http://127.0.0.1:11434/v1/chat/completions` | 自己已启动且允许免密的服务可留空 |
+| 兼容 Chat Completions | `https://service.example.invalid/v1/chat/completions` | 按提供商说明填写，按 Bearer 发送 |
+| Responses | `https://service.example.invalid/v1/responses` | Bearer，由程序请求关闭存储 |
+| Messages | `https://service.example.invalid/v1/messages` | 填 API key，按 x-api-key 发送 |
+
+`.invalid` 为无效示例域名，应替换成供应商官方文档中对应项目及地区的完整地址。模型名用本人账户可用的标识。只支持 HTTPS 或本机回环 HTTP。接口格式相符仍可能因为权限、参数、耗时、版本或模型输出不兼容而失效。本机地址可能转接云端，仍需核实。程序不会自动安装模型。
+
+### 2. 明确允许，再单独开通接听
+
+没有启用 `receive_calls` 和通信费用确认时，只会保存，`model.share_text` 保持关闭。开通接听后再运行设置，选择允许或仅保存。允许之前先核对来电告知、同意、供应商所在地、留存和费用。使用文本编辑器也可直接修改同一私有配置里的 `model.name`、`model.url`、`model.key` 与 `model.share_text`。
+
+```sh
+python3 -IB start.py --check
+```
+
+检查只验证本地配置。若真实通道全部关闭，检查会提示继续练习。网页只显示是否获准和地址类别，无法验证模型已连通。设置不会启动电话、短信、邮件或产生测试流量。正式启用另按上文步骤进行。
+
+### 3. 明确交给模型的内容
+
+本地规则无法处理的部分普通来电才会把最多 360 个字符发往所设接口。程序不会附上来电号码、整本记录或其他账户设置。正文可能自含个人资料，简单筛选无法完全脱敏。模型只能建议营业时间或地址，答案由本地读取店铺资料。模型不能改期、付款、发信或拨号。超时、限流、失败或答案含糊时留作留言，不重试其他账号。模型不可用时通信服务商仍可能收费。
+
+### 4. 停用与回退
+
+先停本店正式进程，再运行设置选 2，确认清空模型配置。旧备份中的密钥不会随之清除，需要时自行到服务商撤销。若要退回只识别 Chat Completions 的版本，先用当前版本关闭并清除新增格式，或在当前私有配置中关闭 `model.share_text`。保留当前数据库和最近的退订，不用旧备份覆盖新消息。核对配置后再启动旧版，两个版本不能同时运行。
 
 ## 上线前自己对照
 

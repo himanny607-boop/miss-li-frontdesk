@@ -27,6 +27,23 @@
         <button id="compose" class="primary">＋ 新建联系</button>
       </div>
     </section>
+    <details id="myai">
+      <summary>我的 AI <span id="ai-state"></span></summary>
+      <p id="ai-usage"></p>
+      <p>只帮你判断客人是在问营业时间还是地址，答案取自店铺资料。听写和说话仍由电话服务商处理。</p>
+      <h2>怎么接自己的 AI？</h2>
+      <ol>
+        <li>在电脑上停止本店正式服务，打开解压后的文件夹。多店请看下方说明。</li>
+        <li>单店用 Mac 双击 <code>MyAI.command</code>，用 Windows 双击 <code>MyAI.cmd</code>。</li>
+        <li>选 1，填自己的接口、模型名称和密钥。选 2 可关闭并清除设置。</li>
+      </ol>
+      <p>只有你允许后，才会把部分普通来电文字交给模型。每次最多 360 字，服务商可能收费。设置不会启动正式服务。</p>
+      <details class="ai-extra"><summary>多门店和命令行设置</summary>
+        <p>多门店不要用双击入口。在程序目录运行以下命令，把 DATA 换成本店的私有目录。Windows 把 python3 换成 py -3。</p>
+        <p><code>python3 -IB start.py --my-ai --home "DATA"</code></p>
+        <p>先用同一目录运行 <code>--check</code> 核对配置。不要把密钥写进命令、网页或聊天。具体步骤见 SETUP.md。</p>
+      </details>
+    </details>
     <div class="grid">
       <section id="left" class="card" aria-label="记录列表">
         <div class="tabs">

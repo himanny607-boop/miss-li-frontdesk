@@ -126,6 +126,15 @@ function render(){
   $('title').textContent=current.due?'有 '+current.due+' 件事等您跟进':current.total?'暂无到期待办':'欢迎来到通信前台';
   $('summary').textContent='共 '+current.total+' 条记录，'+current.open+' 条未归档。'+
      (current.live?'今天主动联系已用 '+current.used+' / '+current.daily+' 次（UTC）。':'演练不访问通信服务或模型。');
+  const modelStatus={
+    practice:['本机练习','练习不读取正式配置，不调用模型。'],
+    off:['未开启','营业时间、地址和留言仍由本机处理。'],
+    loopback:['自带 · 本机地址','已允许使用指定的本机接口。请确认本机服务是否另行联网。本页不验证服务状态。'],
+    https:['自带 · HTTPS 地址','已允许使用自己的接口。账号是否有效、由谁计费，需到供应商处核对。']
+  };
+  const info=Object.hasOwn(modelStatus,current.personal_ai)?modelStatus[current.personal_ai]:['未核实','请先检查本店配置。'];
+  $('ai-state').textContent=info[0];
+  $('ai-usage').textContent=info[1]+' 模型出错时留作留言，不会换用平台账户。';
   $('practice').hidden=current.live;
   $('compose').hidden=!Object.values(route).some(k=>current.enable.includes(k));
   $('privacy').textContent=current.live?'单店本机保存 · 此页面及地址仅供店主使用 · 不发送自动营销信息。':'所有练习只写在本机。正式启用须自备账号、配置和授权。';
@@ -142,7 +151,7 @@ async function refresh(clear=true,background=false){
   const n=++seq;
   if(clear)say();
   try {
-    let snap=await api('snapshot',{offset:page*60,address:scope,waiting:due});
+    let snap=await api('snapshot',{include_ai:true,offset:page*60,address:scope,waiting:due});
     if(n!==seq)return;
     if(background&&edit)return;
     if(background&&current&&JSON.stringify(snap.rows)===JSON.stringify(current.rows)&&snap.due===current.due&&snap.total===current.total)return;

@@ -48,3 +48,7 @@
 ## Security summary
 
 Use a dedicated system account with encrypted storage. Config and SQLite files contain plaintext secrets or customer data. Do not publish the owner URL or expose the owner port. Only the POST webhook listener belongs behind HTTPS. Keep private backups, review your providers' data policies, and reconcile opt-outs and receipts before restoring outbound service. Never post sensitive information in a public issue.
+
+## 模型账户
+
+每家店使用独立目录。默认关闭文字模型。单店可通过 MyAI 启动器配置，多店使用 `--my-ai` 配合 `--home`。密钥只填入本地设置提示或本店私有配置，不经网页编辑。本地文件和备份需要单独保护。只使用自己信任且有权使用的接口和模型。联系人可能主动说出个人信息，请先核对各方授权和供应商的使用条件。停用程序不会自动撤销供应商密钥。切换或移除模型时要先停止本店的正式进程。更多说明见 [SETUP.md](SETUP.md)。

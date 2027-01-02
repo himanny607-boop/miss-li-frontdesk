@@ -334,7 +334,17 @@ class Desk:
     def owner(self,op,data):
         need(type(data) is dict)
         if op=='snapshot':
-            return self.book.snapshot(data.get('offset',0),data.get('address'),data.get('waiting') is True)
+            result=self.book.snapshot(data.get('offset',0),data.get('address'),data.get('waiting') is True)
+            if data.get('include_ai') is not True:
+                return result
+            # No endpoint, model name or credential is sent to the browser.
+            if not self.live:
+                mode='practice'
+            elif 'receive_calls' not in self.c['enable'] or self.c['model']['share_text'] is not True:
+                mode='off'
+            else:
+                mode='loopback' if self.c['model']['url'].lower().startswith('http://') else 'https'
+            return dict(result,personal_ai=mode)
         if op=='draft':
             if data.get('channel') in ('sms','voice'):
                 try:
